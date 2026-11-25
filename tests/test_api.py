@@ -1,10 +1,13 @@
 """/api/v1 REST katmani."""
+import hashlib
 import json
+from datetime import datetime, timedelta
 
 import pytest
 
 from conftest import (AD, EPOSTA, TELEFON, OZET, TRANSKRIPT, FOTO, KURUM_ADI,
-                      API_ANAHTARI)
+                      oturum_ac)
+from models import db, ApiAnahtari
 
 ACIK_UCLAR = ["/api/v1/", "/api/v1/ozet", "/api/v1/ogrenciler",
               "/api/v1/bolumler", "/api/v1/yetkinlikler"]
@@ -18,6 +21,26 @@ IZINLI_ALANLAR = {
     "certificate_count", "verifiable_certificate_count", "project_count",
     "skills", "registered_at",
 }
+
+
+VERI_UCLARI = [y for y in ACIK_UCLAR if y != "/api/v1/"] + [
+    "/api/v1/ozet/detay", "/api/v1/ogrenciler/1", "/api/v1/ogrenciler?format=csv"]
+
+
+@pytest.fixture
+def istemci(uygulama, api_anahtari):
+    """BU DOSYADA istemci her istekte gecerli bir API anahtari gonderir.
+
+    Anahtarsiz davranis icin "anahtarsiz" fixture'i kullanilir.
+    """
+    c = uygulama.test_client()
+    c.environ_base["HTTP_X_API_KEY"] = api_anahtari
+    return c
+
+
+@pytest.fixture
+def anahtarsiz(uygulama):
+    return uygulama.test_client()
 
 
 # ---------- Temel sozlesme ----------
@@ -40,6 +63,9 @@ def test_yanit_iskeleti_ayni(istemci, veri, yol):
 def test_cors_ve_onbellek_basliklari(istemci, veri):
     basliklar = istemci.get("/api/v1/ozet").headers
     assert basliklar["Access-Control-Allow-Origin"] == "*"
+    assert "X-API-Key" in basliklar["Access-Control-Allow-Headers"]
+    # Yanit anahtara bagli: ara sunucular saklamamali
+    assert "private" in basliklar["Cache-Control"]
     assert "max-age" in basliklar["Cache-Control"]
 
 
@@ -55,8 +81,7 @@ def _tum_yanitlar(istemci):
     metin = ""
     for yol in ACIK_UCLAR + ["/api/v1/ogrenciler?page_size=200"]:
         metin += istemci.get(yol).get_data(as_text=True)
-    metin += istemci.get("/api/v1/ozet/detay",
-                         headers={"X-API-Key": API_ANAHTARI}).get_data(as_text=True)
+    metin += istemci.get("/api/v1/ozet/detay").get_data(as_text=True)
     return metin
 
 
@@ -188,23 +213,70 @@ def test_yazma_metotlari_reddediliyor(istemci, veri):
 
 # ---------- API anahtari ----------
 
-@pytest.mark.parametrize("anahtar", [None, "yanlis-anahtar", "test-api-anahtar"])
-def test_gecersiz_anahtar_401(istemci, veri, anahtar):
-    basliklar = {"X-API-Key": anahtar} if anahtar else {}
-    cevap = istemci.get("/api/v1/ozet/detay", headers=basliklar)
+def test_kok_anahtarsiz_acik(anahtarsiz, veri):
+    """API kendini tanitir; veri dondurmez."""
+    cevap = anahtarsiz.get("/api/v1/")
+    assert cevap.status_code == 200
+    assert "authentication" in cevap.get_json()["data"]
+
+
+@pytest.mark.parametrize("yol", VERI_UCLARI)
+def test_anahtarsiz_veri_alinamaz(anahtarsiz, veri, yol):
+    cevap = anahtarsiz.get(yol)
     assert cevap.status_code == 401
     assert cevap.get_json()["error"]["type"] == "unauthorized"
 
 
-def test_dogru_anahtar_gecer(istemci, veri):
-    cevap = istemci.get("/api/v1/ozet/detay", headers={"X-API-Key": API_ANAHTARI})
-    assert cevap.status_code == 200
-    govde = cevap.get_json()["data"]
-    assert govde["approval_funnel"]["applied"] == 2
-    assert govde["approval_funnel"]["approved"] == 1
-    assert govde["messages"]["total"] == 1
-    assert govde["messages"]["unread"] == 1
-    assert len(govde["registrations_by_month"]) >= 1
+@pytest.mark.parametrize("anahtar", [
+    "yanlis-anahtar", "kp_uydurma0000000000000000000000000000000000", " "])
+def test_gecersiz_anahtar_401(anahtarsiz, veri, anahtar):
+    cevap = anahtarsiz.get("/api/v1/ozet", headers={"X-API-Key": anahtar})
+    assert cevap.status_code == 401
+
+
+def test_dogru_anahtar_gecer_ve_kullanim_kaydedilir(uygulama, istemci, veri):
+    assert istemci.get("/api/v1/ozet/detay").status_code == 200
+    assert istemci.get("/api/v1/ozet").status_code == 200
+    with uygulama.app_context():
+        kayit = ApiAnahtari.query.one()
+        assert kayit.kullanim_sayisi == 2
+        assert kayit.son_kullanim_at is not None
+
+
+def test_iptal_edilen_anahtar_401(uygulama, istemci, veri):
+    assert istemci.get("/api/v1/ozet").status_code == 200
+    with uygulama.app_context():
+        ApiAnahtari.query.one().iptal_at = datetime.utcnow()
+        db.session.commit()
+    assert istemci.get("/api/v1/ozet").status_code == 401
+
+
+def test_suresi_dolan_anahtar_401_ve_ayri_hata_turu(uygulama, istemci, veri):
+    assert istemci.get("/api/v1/ozet").status_code == 200
+    with uygulama.app_context():
+        ApiAnahtari.query.one().son_gecerlilik_at = datetime.utcnow() - timedelta(seconds=1)
+        db.session.commit()
+    cevap = istemci.get("/api/v1/ozet")
+    assert cevap.status_code == 401
+    assert cevap.get_json()["error"]["type"] == "key_expired"
+
+
+def test_ham_anahtar_veritabaninda_tutulmaz(uygulama, api_anahtari):
+    """Veritabani sizsa bile anahtar kullanilamamali: yalnizca ozet saklanir."""
+    with uygulama.app_context():
+        kayit = ApiAnahtari.query.one()
+        assert kayit.ozet == hashlib.sha256(api_anahtari.encode()).hexdigest()
+        assert api_anahtari not in (kayit.ozet, kayit.on_ek, kayit.ad)
+        assert api_anahtari.startswith(kayit.on_ek)
+
+
+def test_yonetici_oturumu_anahtarsiz_okur_digerleri_okuyamaz(uygulama, anahtarsiz, veri):
+    """Yonetici panelindeki grafik oturumla calisir; kurum oturumu yetmez."""
+    oturum_ac(anahtarsiz, veri["kurum"])
+    assert anahtarsiz.get("/api/v1/ozet").status_code == 401
+
+    yonetici = oturum_ac(uygulama.test_client(), veri["yonetici"])
+    assert yonetici.get("/api/v1/ozet").status_code == 200
 
 
 # ---------- CSV ----------

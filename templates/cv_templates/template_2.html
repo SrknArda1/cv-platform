@@ -1,0 +1,224 @@
+{% from "cv_templates/_makrolar.html" import donem, icerik_var, satir_say %}<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>{{ student.full_name or 'CV' }} — CV</title>
+<style>
+  /* ======================================================================
+     ŞABLON 2 — MODERN
+     İki sütunlu <table>: sol %32 koyu lacivert + beyaz yazı (fotoğraf,
+     iletişim, yetkinlikler), sağ %68 beyaz (ad, özet, eğitim, deneyim,
+     projeler, sertifikalar).
+
+     SAYFA BÖLÜNMESİ: reportlab tablo satırını ikiye bölemez. Tek satırlık
+     iki dev hücre kullansaydık içerik bir sayfayı aşınca PDF üretimi çöker.
+     Bu yüzden sağ sütun her kayıt için AYRI bir <tr>'dir; sol hücre bu
+     satırlarda koyu zemin olarak sürer ve sütun sayfalar boyunca kesintisiz
+     görünür.
+
+     Kurallar için bkz. template_1.html başındaki notlar
+     (çizgi = yaprak bloğa/hücreye; dikey boşluk = margin).
+     ====================================================================== */
+  @page { size: A4; margin: 1.2cm; }
+
+  body {
+    font-family: 'DejaVuSans', Arial, sans-serif;
+    font-size: 9pt;
+    line-height: 1.45;
+    color: #2b2f3a;
+  }
+  div, p { margin: 0; padding: 0; }
+
+  table.ana { width: 100%; }
+  /* Hücrenin İLK bloğunun margin-top'u yok sayılır; hücre içi üst boşluk bu
+     yüzden td'nin padding-top'uyla verilir. */
+  td.sol {
+    width: 32%;
+    background-color: #1f2a44;
+    color: #ffffff;
+    vertical-align: top;
+    padding: 0 12px 0 14px;
+  }
+  td.sag {
+    width: 68%;
+    background-color: #ffffff;
+    vertical-align: top;
+    padding: 9px 6px 0 20px;
+  }
+  /* xhtml2pdf'te td'ye tek tek padding-top yazmak çalışmıyor; kısayol (shorthand)
+     yazılmalı: üst sağ alt sol. */
+  td.sag-bolum { padding: 24px 6px 0 20px; }   /* bölümün ilk satırı (başlıklı) */
+  td.sol-bolum { padding: 24px 12px 0 14px; }  /* yetkinlik başlığının satırı */
+  td.sag-ust   { padding: 20px 6px 0 20px; }   /* sayfanın en üstü */
+  td.sol-ust   { padding: 20px 12px 0 14px; }
+
+  /* --- Sol sütun --- */
+  .foto { text-align: center; margin-bottom: 4px; }
+  .sol-baslik {
+    font-size: 8pt;
+    font-weight: bold;
+    color: #9fb4e6;
+    border-bottom: 0.6px solid #46557d;
+    padding-bottom: 3px;
+    margin-top: 20px;
+    margin-bottom: 7px;
+  }
+  .sol-metin { font-size: 8pt; line-height: 1.5; color: #ffffff; }
+  .sol-etiket { font-size: 7pt; color: #9fb4e6; margin-top: 7px; }
+  .yetkinlik { font-size: 8.5pt; color: #ffffff; margin-top: 5px; }
+
+  /* --- Sağ sütun --- */
+  .ad { font-size: 23pt; line-height: 1.2; font-weight: bold; color: #1f2a44; }
+  .bolum-ust { font-size: 11pt; color: #5b6477; margin-top: 3px; }
+  .baslik {
+    font-size: 10pt;
+    font-weight: bold;
+    color: #1f2a44;
+    border-bottom: 1.4px solid #3b82c4;
+    padding-bottom: 3px;
+    margin-top: 22px;
+    margin-bottom: 8px;
+    -pdf-keep-with-next: true;
+  }
+  .tarih { font-size: 7.5pt; font-weight: bold; color: #3b82c4; }
+  .kayit-baslik { font-size: 10pt; font-weight: bold; color: #1f2a44; margin-top: 2px; }
+  .alt { font-size: 9pt; color: #5b6477; }
+  .meta { font-size: 8pt; color: #7a8294; }
+  .metin { font-size: 9pt; color: #2b2f3a; margin-top: 3px; }
+  .ozet { font-size: 9.5pt; line-height: 1.6; color: #2b2f3a; margin-top: 18px; }
+  .bos { color: #7a8294; margin-top: 30px; }
+</style>
+</head>
+<body>
+
+{# Sağ sütunun kayıtlarını tek listede topluyoruz: her biri ayrı bir <tr> olacak.
+   Yetkinlik listesi bu satırlara BÖLÜŞTÜRÜLÜR: sol sütun uzun, sağ kısa olursa
+   sağ tarafta büyük bir boşluk kalırdı. Liste sol sütunda aşağı doğru akar. #}
+{% set satirlar = [] %}
+{% for e in student.educations %}{% set _ = satirlar.append(('edu', e, loop.first)) %}{% endfor %}
+{% for e in student.experiences %}{% set _ = satirlar.append(('exp', e, loop.first)) %}{% endfor %}
+{% for e in student.projects %}{% set _ = satirlar.append(('proj', e, loop.first)) %}{% endfor %}
+{% for e in student.certificates %}{% set _ = satirlar.append(('cert', e, loop.first)) %}{% endfor %}
+
+{% set r = satirlar|length %}
+{% set s = yetkinlikler|length %}
+
+{# Yetkinlikleri sağdaki kayıtların YÜKSEKLİĞİNE göre bölüştürüyoruz.
+   Her sağ satırın yüksekliği (pt) kabaca tahmin edilir; toplam yükseklik
+   yetkinlik satırı başına 17pt'ye bölünerek o ana kadar kaç yetkinliğin
+   yazılmış olması gerektiği bulunur. Böylece liste sol sütunda, iletişim
+   bloğunun hemen altından başlayıp aşağı doğru kesintisiz akar. Tahmin
+   tutmazsa yalnızca küçük bir boşluk kalır; çıktı bozulmaz. #}
+{# cum=-40: sol sütundaki "YETKİNLİKLER" başlığı da yaklaşık 40pt yer kaplar. #}
+{% set ns = namespace(cum=-40, verilen=0, baslik=false) %}
+
+<table class="ana" cellspacing="0" cellpadding="0">
+
+  {# ---------- 1. satır: fotoğraf + iletişim | ad + profil ---------- #}
+  <tr>
+    <td class="sol sol-ust">
+      {% if foto_uri %}
+        <div class="foto"><img src="{{ foto_uri }}" width="104" height="104" /></div>
+      {% endif %}
+
+      <div class="sol-baslik" {% if not foto_uri %}style="margin-top: 0;"{% endif %}>İLETİŞİM</div>
+      {% set parcalar = student.email.split('@') %}
+      <div class="sol-etiket" style="margin-top: 0;">E-posta</div>
+      <div class="sol-metin">
+        {%- if parcalar|length == 2 -%}{{ parcalar[0] }}<br />@{{ parcalar[1] }}{%- else -%}{{ student.email }}{%- endif -%}
+      </div>
+      {% if student.phone %}
+        <div class="sol-etiket">Telefon</div>
+        <div class="sol-metin">{{ student.phone }}</div>
+      {% endif %}
+      {% if student.department %}
+        <div class="sol-etiket">Bölüm</div>
+        <div class="sol-metin">{{ student.department }}</div>
+      {% endif %}
+
+      {% if r == 0 and yetkinlikler %}
+        <div class="sol-baslik">YETKİNLİKLER</div>
+        {% for y in yetkinlikler %}<div class="yetkinlik">{{ y }}</div>{% endfor %}
+      {% endif %}
+    </td>
+    <td class="sag sag-ust">
+      <div class="ad">{{ student.full_name or student.email }}</div>
+      {% if student.department %}<div class="bolum-ust">{{ student.department }}</div>{% endif %}
+      {% if student.summary %}
+        <div class="baslik">PROFİL</div>
+        <div class="metin" style="font-size: 9.5pt; line-height: 1.6;">{{ student.summary|nl2br }}</div>
+      {% endif %}
+      {% if not icerik_var(student, yetkinlikler) %}<div class="bos">Henüz bilgi eklenmemiş.</div>{% endif %}
+    </td>
+  </tr>
+
+  {# ---------- Diğer satırlar: her kayıt bir <tr> ---------- #}
+  {% for tur, k, ilk in satirlar %}
+  {# Bu satırın tahmini yüksekliği (pt) #}
+  {% if tur == 'edu' %}
+    {% set h = 9 + (11 if (k.start_year or k.end_year) else 0) + 14 + (12 if (k.degree_type or k.department) else 0) + (11 if k.gpa else 0) %}
+  {% elif tur == 'exp' %}
+    {% set h = 9 + (11 if (k.start_date or k.end_date) else 0) + 14 + (12 if k.position else 0) + ((satir_say(k.description, 75)|int * 13 + 3) if k.description else 0) %}
+  {% elif tur == 'proj' %}
+    {% set h = 9 + 14 + (12 if k.tech_stack else 0) + ((satir_say(k.description, 75)|int * 13 + 3) if k.description else 0) + (11 if k.link else 0) %}
+  {% else %}
+    {% set h = 9 + (11 if k.date else 0) + 14 + (12 if k.institution else 0) + (11 if k.credential_id else 0) + (11 if k.credential_url else 0) %}
+  {% endif %}
+  {% set ns.cum = ns.cum + h + (40 if ilk else 0) %}
+  {% set hedef = s if loop.last else ([ (ns.cum / 17)|int if ns.cum > 0 else 0, s ]|min) %}
+  {% set dilim = yetkinlikler[ns.verilen : hedef] if hedef > ns.verilen else [] %}
+  {% if hedef > ns.verilen %}{% set ns.verilen = hedef %}{% endif %}
+  <tr>
+    <td class="sol {{ 'sol-bolum' if (dilim and not ns.baslik) }}">
+      {% if dilim %}
+        {% if not ns.baslik %}<div class="sol-baslik" style="margin-top: 0;">YETKİNLİKLER</div>{% set ns.baslik = true %}{% endif %}
+        {% for y in dilim %}<div class="yetkinlik">{{ y }}</div>{% endfor %}
+      {% else %}&nbsp;{% endif %}
+    </td>
+    <td class="sag {{ 'sag-bolum' if ilk }}">
+      {% if tur == 'edu' %}
+        {% if ilk %}<div class="baslik" style="margin-top: 0;">EĞİTİM</div>{% endif %}
+        {% set d = donem(k.start_year, k.end_year) %}
+        {% if d %}<div class="tarih">{{ d }}</div>{% endif %}
+        <div class="kayit-baslik">{{ k.school }}</div>
+        {% if k.degree_type or k.department %}
+          <div class="alt">{{ k.degree_type or '' }}{% if k.degree_type and k.department %} · {% endif %}{{ k.department or '' }}</div>
+        {% endif %}
+        {% if k.gpa %}<div class="meta">Ortalama {{ k.gpa }}</div>{% endif %}
+
+      {% elif tur == 'exp' %}
+        {% if ilk %}<div class="baslik" style="margin-top: 0;">DENEYİM</div>{% endif %}
+        {% set d = donem(k.start_date, k.end_date) %}
+        {% if d %}<div class="tarih">{{ d }}</div>{% endif %}
+        <div class="kayit-baslik">{{ k.position or k.company }}</div>
+        {% if k.position %}<div class="alt">{{ k.company }}</div>{% endif %}
+        {% if k.description %}<div class="metin">{{ k.description|nl2br }}</div>{% endif %}
+
+      {% elif tur == 'proj' %}
+        {% if ilk %}<div class="baslik" style="margin-top: 0;">PROJELER</div>{% endif %}
+        <div class="kayit-baslik">{{ k.title }}</div>
+        {% if k.tech_stack %}<div class="alt">{{ k.tech_stack }}</div>{% endif %}
+        {% if k.description %}<div class="metin">{{ k.description|nl2br }}</div>{% endif %}
+        {% if k.link %}<div class="meta">{{ k.link|kisa_url }}</div>{% endif %}
+
+      {% else %}
+        {% if ilk %}<div class="baslik" style="margin-top: 0;">SERTİFİKALAR</div>{% endif %}
+        {% if k.date %}<div class="tarih">{{ k.date }}</div>{% endif %}
+        <div class="kayit-baslik">{{ k.name }}</div>
+        {% if k.institution %}<div class="alt">{{ k.institution }}</div>{% endif %}
+        {% if k.credential_id %}<div class="meta">Belge no {{ k.credential_id }}</div>{% endif %}
+        {% if k.credential_url %}<div class="meta">{{ k.credential_url|kisa_url(60) }}</div>{% endif %}
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+
+  {# Alt boşluk: son satırdan sonra koyu sütun biraz uzasın. #}
+  <tr>
+    <td class="sol" style="font-size: 4pt;">&nbsp;</td>
+    <td class="sag" style="font-size: 4pt;">&nbsp;</td>
+  </tr>
+</table>
+
+</body>
+</html>

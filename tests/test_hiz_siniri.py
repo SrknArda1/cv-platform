@@ -93,8 +93,9 @@ def test_giris_denemesi_kendi_sinirinda_kalir(sinir_acik):
     assert istemci.post("/company/login", data=veri).status_code == 429
 
 
-def test_api_kendi_sinirini_ve_json_hatasini_korur(sinir_acik):
+def test_api_kendi_sinirini_ve_json_hatasini_korur(sinir_acik, api_anahtari):
     istemci = sinir_acik.test_client()
+    istemci.environ_base["HTTP_X_API_KEY"] = api_anahtari
 
     assert set(_durumlar(lambda: istemci.get("/api/v1/ozet"), 120)) == {200}
     yanit = istemci.get("/api/v1/ozet")

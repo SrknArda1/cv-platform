@@ -2,6 +2,9 @@
 {% block title %}Kişisel Verilerin Korunması — Kariyer Portalı{% endblock %}
 
 {% block content %}
+{# Bu sayfa 6698 sayili KVKK'nin genel kurallarina gore yazildi. Veri
+   sorumlusunun kimligi ve hukuki sebep gibi kurumun karar vermesi gereken
+   alanlar bilerek "kurum tarafindan doldurulacak" olarak birakildi. #}
 <div class="docbar">
   <a class="backlink" href="{{ url_for('index') }}">&larr; Ana sayfa</a>
 </div>
@@ -10,49 +13,104 @@
   <header class="doc-head">
     <div class="doc-head-text">
       <h1 class="doc-name">Kişisel verilerin korunması</h1>
-      <p class="doc-dept">Bu platformda hangi verilerin tutulduğu ve kimlerin görebildiği.</p>
+      <p class="doc-dept">6698 sayılı Kişisel Verilerin Korunması Kanunu (KVKK) kapsamında aydınlatma</p>
     </div>
   </header>
 
   <p class="notice">
-    <strong>Bu sayfa tamamlanmamıştır.</strong> Aşağıdaki döküm, sistemin teknik olarak
-    ne sakladığını gösterir; KVKK aydınlatma metninin kendisi değildir. Resmi metnin
-    kurumun ilgili birimi tarafından yazılıp buraya konulması gerekir.
+    <strong>Taslak.</strong> Bu metin platformun gerçekte nasıl çalıştığını ve KVKK'nin genel kurallarını
+    anlatır. Veri sorumlusunun kimliği ve işlemenin hukuki sebebi gibi
+    <em>kurum tarafından doldurulacak</em> olarak işaretli bölümleri okulun ilgili birimi tamamlamalıdır.
   </p>
 
   <section class="doc-section">
-    <h2 class="doc-section-label">Öğrenciden toplanan veriler</h2>
-    <ul class="checklist">
-      <li>Ad soyad, e-posta adresi, telefon numarası</li>
-      <li>Bölüm bilgisi ve kısa profesyonel özet</li>
-      <li>Profil fotoğrafı</li>
-      <li>Transkript belgesi (PDF, JPG veya PNG)</li>
-      <li>Eğitim geçmişi: okul, bölüm, not ortalaması, yıllar</li>
-      <li>Deneyim kayıtları: şirket, pozisyon, tarihler, açıklama</li>
-      <li>Sertifika ve proje kayıtları</li>
-      <li>Yetkinlik listesi</li>
-    </ul>
-  </section>
-
-  <section class="doc-section">
-    <h2 class="doc-section-label">Bu verileri kimler görebilir</h2>
+    <h2 class="doc-section-label">Veri sorumlusu</h2>
     <p class="doc-text">
-      Kampüs koordinatörü tarafından <strong>onaylanmış</strong> kurum hesapları, aday
-      havuzundaki tüm öğrencilerin CV'sini ve yüklenmiş transkriptini görüntüleyebilir.
-      Onaylanmamış kurum hesapları giriş yapamaz. Öğrenciler yalnızca kendi kayıtlarına
-      erişir; başka bir öğrencinin bilgisini göremez.
+      <em>Kurum tarafından doldurulacak:</em> veri sorumlusunun unvanı, adresi ve iletişim bilgileri
+      (KVKK md. 10/1-a).
     </p>
   </section>
 
   <section class="doc-section">
-    <h2 class="doc-section-label">Kurumun doldurması gerekenler</h2>
+    <h2 class="doc-section-label">Hangi veriler toplanıyor</h2>
     <ul class="checklist">
-      <li>Veri sorumlusunun kimliği ve iletişim bilgileri</li>
-      <li>Verilerin işlenme amacı ve hukuki sebebi</li>
-      <li>Saklama süresi ve silme koşulları</li>
-      <li>Üçüncü taraflara aktarım olup olmadığı</li>
-      <li>İlgili kişinin KVKK 11. madde kapsamındaki hakları ve başvuru yolu</li>
+      <li>Kimlik ve iletişim: ad soyad, e-posta adresi, telefon numarası</li>
+      <li>Eğitim: bölüm, okul, not ortalaması, yıllar, transkript belgesi</li>
+      <li>Mesleki: deneyim, sertifika, proje kayıtları ve yetkinlik listesi</li>
+      <li>Görsel: profil fotoğrafı (isteğe bağlı)</li>
+      <li>İletişim kayıtları: kurumlarla yazışılan mesajlar</li>
+      <li>İşlem kayıtları: kayıt tarihi, son giriş zamanı, aydınlatma metni onay zamanı</li>
     </ul>
+    <p class="doc-text">
+      Yalnızca kariyer eşleştirmesi için gerekli veriler istenir (KVKK md. 4: amaçla bağlantılı,
+      sınırlı ve ölçülü olma). Kimlik numarası, adres veya özel nitelikli kişisel veri istenmez.
+    </p>
+  </section>
+
+  <section class="doc-section">
+    <h2 class="doc-section-label">Hangi amaçla işleniyor</h2>
+    <p class="doc-text">
+      Öğrenci ve mezunların özgeçmişlerinin, kariyer merkezince onaylanmış kurumlarla
+      staj ve iş fırsatları için paylaşılması; kurumlarla iletişimin kurulması; kariyer merkezinin
+      platformu yönetmesi ve anonim istatistik üretmesi.
+    </p>
+    <p class="doc-text">
+      <em>Kurum tarafından doldurulacak:</em> işlemenin hukuki sebebi (KVKK md. 5 veya açık rıza).
+    </p>
+  </section>
+
+  <section class="doc-section">
+    <h2 class="doc-section-label">Kimler görebilir</h2>
+    <ul class="checklist">
+      <li>Kariyer merkezi koordinatörünün <strong>onayladığı</strong> kurumlar, aday havuzundaki
+          öğrencilerin CV'sini, iletişim bilgilerini ve yüklenmiş transkriptini görüntüleyebilir.
+          Onaylanmamış kurumlar giriş yapamaz.</li>
+      <li>Öğrenciler yalnızca kendi kayıtlarını görür.</li>
+      <li>Veri API'si kişisel veri döndürmez (ad, e-posta, telefon, transkript yoktur) ve
+          yalnızca koordinatörün verdiği anahtarla kullanılabilir.</li>
+      <li>Veriler yurt dışına aktarılmaz ve üçüncü kişilere satılmaz.
+          <em>Barındırma hizmeti sağlayıcısı kurum tarafından teyit edilmelidir.</em></li>
+    </ul>
+  </section>
+
+  <section class="doc-section">
+    <h2 class="doc-section-label">Ne kadar süre saklanıyor</h2>
+    <ul class="checklist">
+      <li>Hesap kullanıldığı sürece veriler saklanır.</li>
+      <li><strong>24 ay</strong> boyunca giriş yapılmayan öğrenci hesapları, işleme amacı ortadan kalktığı
+          için tüm verileriyle silinir (KVKK md. 7). Kontrol periyodik olarak, en geç 6 ayda bir yapılır.</li>
+      <li>Hesabınızı istediğiniz an kendiniz silebilirsiniz (aşağıya bakın).</li>
+      <li>Silinen veriler veritabanı yedeklerinde, yedek saklama süresi dolana kadar kalır; bu yedekler
+          yalnızca sistemi geri yüklemek için kullanılır.</li>
+    </ul>
+  </section>
+
+  <section class="doc-section">
+    <h2 class="doc-section-label">Güvenlik tedbirleri</h2>
+    <ul class="checklist">
+      <li>Şifreler tek yönlü özet (hash) olarak saklanır; kimse şifrenizi göremez.</li>
+      <li>Rol bazlı yetkilendirme: her kullanıcı yalnızca rolünün izin verdiği sayfalara erişir.</li>
+      <li>Form sahteciliğine (CSRF) ve otomatik denemelere karşı koruma, istek hızı sınırı.</li>
+      <li>Kurum onayı, transkript doğrulaması ve hesap silme işlemleri kim/ne zaman bilgisiyle kaydedilir.</li>
+    </ul>
+  </section>
+
+  <section class="doc-section">
+    <h2 class="doc-section-label">Haklarınız (KVKK md. 11)</h2>
+    <ul class="checklist">
+      <li>Kişisel verinizin işlenip işlenmediğini öğrenme ve işlenmişse bilgi talep etme</li>
+      <li>İşlenme amacını ve amaca uygun kullanılıp kullanılmadığını öğrenme</li>
+      <li>Verinin aktarıldığı üçüncü kişileri bilme</li>
+      <li>Eksik veya yanlış verinin düzeltilmesini isteme — profilinizden kendiniz düzeltebilirsiniz</li>
+      <li>Verinin silinmesini isteme — hesabınızı panelinizden kendiniz silebilirsiniz</li>
+      <li>Düzeltme ve silmenin, verinin aktarıldığı kişilere bildirilmesini isteme</li>
+      <li>Otomatik analiz sonucu aleyhinize bir sonuç çıkmasına itiraz etme</li>
+      <li>Kanuna aykırı işleme nedeniyle zarara uğramanız hâlinde zararın giderilmesini isteme</li>
+    </ul>
+    <p class="doc-text">
+      Bu haklar için başvurular veri sorumlusuna yapılır ve en geç 30 gün içinde ücretsiz
+      sonuçlandırılır (KVKK md. 13). <em>Başvuru adresi kurum tarafından doldurulacak.</em>
+    </p>
   </section>
 </article>
 {% endblock %}

@@ -1,0 +1,29 @@
+{#
+  CV şablonları için ortak makrolar — yalnızca veri biçimlendirme.
+  Yerleşim (tablo yapısı, renkler, boşluklar) her şablonda AYRI yazılır;
+  şablonları birbirinden yapısal olarak ayıran şey budur.
+
+  Kullanım:  {% from "cv_templates/_makrolar.html" import donem, icerik_var %}
+#}
+
+{# "2021 – 2025", "Haz 2023 – devam"; ikisi de boşsa hiçbir şey yazmaz. #}
+{% macro donem(bas, bit) -%}
+  {%- if bas or bit -%}{{ bas or '?' }} – {{ bit or 'devam' }}{%- endif -%}
+{%- endmacro %}
+
+{# CV'de gösterilecek hiçbir içerik yoksa True. Boş CV'de şablon "Henüz bilgi
+   eklenmemiş." satırı basar; tamamen boş bir sayfa yerine anlaşılır bir çıktı. #}
+{% macro icerik_var(student, yetkinlikler) -%}
+  {%- if student.summary or student.educations or student.experiences
+         or student.certificates or student.projects or yetkinlikler -%}1{%- endif -%}
+{%- endmacro %}
+
+{# Bir metnin kaç satıra sığacağının kaba tahmini (gen: satır başına karakter).
+   Boş satır da 1 satır sayılır. Yalnızca YERLEŞİM TAHMİNİ için; çıktıyı etkilemez. #}
+{% macro satir_say(metin, gen) -%}
+  {%- set n = namespace(t=0) -%}
+  {%- for ln in (metin or '').split('\n') -%}
+    {%- set n.t = n.t + ((ln|length / gen)|round(0, 'ceil')|int or 1) -%}
+  {%- endfor -%}
+  {{- n.t -}}
+{%- endmacro %}

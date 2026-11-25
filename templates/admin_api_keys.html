@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}API Anahtarları — Kariyer Portalı{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <span class="eyebrow">Yönetici paneli</span>
+    <h1 class="page-title">API Anahtarları</h1>
+  </div>
+  <p class="count"><strong>{{ anahtarlar|selectattr('aktif')|list|length }}</strong> aktif anahtar</p>
+</div>
+
+<p class="notice">
+  API'deki veriler yalnızca anahtarla alınabilir. Adresler ve kullanım için
+  <a class="link-accent" href="{{ url_for('api_docs') }}">API belgesi</a>. Her kişi ya da sistem için ayrı bir anahtar üretin.
+  Böylece kimin ne zaman veri çektiği görünür ve gerektiğinde yalnızca o kişinin erişimi kapatılır.
+</p>
+
+{% if yeni_anahtar %}
+{# Anahtarin kendisi veritabaninda tutulmuyor (yalnizca ozeti); bu kutu
+   kapaninca bir daha gosterilemez. #}
+<section class="doc-section" data-yeni-anahtar>
+  <h2 class="doc-section-label">Yeni anahtar — {{ yeni_anahtar.ad }} · {{ yeni_anahtar.bitis }} tarihine kadar geçerli</h2>
+  <p class="flash flash-success">
+    Anahtarı şimdi kopyalayıp sahibine iletin. Kopyaladıktan sonra ekrandan kalkar ve bir daha
+    gösterilemez; kaybolursa yenisini üretip eskisini iptal edin.
+  </p>
+  <div class="key-box">
+    <code class="key-value" id="yeni-anahtar">{{ yeni_anahtar.deger }}</code>
+    <button class="btn btn-outline btn-sm key-copy" type="button"
+            data-kopyala="#yeni-anahtar" aria-label="Anahtarı kopyala">
+      <span class="key-copy-icon" aria-hidden="true">⧉</span><span class="key-copy-text">Kopyala</span>
+    </button>
+  </div>
+  <p class="field-hint">Kullanım (PowerShell'de <span class="mono-inline">curl.exe</span>):</p>
+  <pre class="codeblock">curl.exe -H "X-API-Key: ANAHTAR" {{ taban }}/api/v1/ozet</pre>
+</section>
+{% endif %}
+
+<form method="POST" class="toolbar">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="field toolbar-grow">
+    <label class="label" for="ad">Anahtar kime verilecek?</label>
+    <input class="input" type="text" id="ad" name="ad" required maxlength="120"
+           placeholder="Örn: Ders hocası — analiz" {{ 'autofocus' if not yeni_anahtar }}>
+  </div>
+  <div class="field">
+    <label class="label" for="sure_gun">Geçerlilik</label>
+    <select class="select" id="sure_gun" name="sure_gun">
+      {% for gun, etiket in sureler.items() %}
+        <option value="{{ gun }}" {{ 'selected' if gun == varsayilan_sure }}>{{ etiket }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="toolbar-actions">
+    <button class="btn btn-primary" type="submit">Anahtar üret</button>
+  </div>
+</form>
+
+{% if anahtarlar %}
+<div class="table-wrap">
+  <table class="table">
+    <thead>
+      <tr>
+        <th>Sahibi</th>
+        <th>Anahtar</th>
+        <th>Oluşturma</th>
+        <th>Bitiş</th>
+        <th>Son kullanım</th>
+        <th class="num">Kullanım</th>
+        <th>Durum</th>
+        <th><span class="hidden">İşlem</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for a in anahtarlar %}
+      <tr>
+        <td data-label="Sahibi"><span class="who-name">{{ a.ad }}</span></td>
+        <td data-label="Anahtar"><span class="mono-inline">{{ a.on_ek }}…</span></td>
+        <td data-label="Oluşturma">{{ a.olusturma_at.strftime('%d.%m.%Y %H:%M') }}</td>
+        <td data-label="Bitiş">{{ a.son_gecerlilik_at.strftime('%d.%m.%Y') }}</td>
+        <td data-label="Son kullanım">{{ a.son_kullanim_at.strftime('%d.%m.%Y %H:%M') if a.son_kullanim_at else '—' }}</td>
+        <td class="num {{ 'num-empty' if not a.kullanim_sayisi }}" data-label="Kullanım">{{ a.kullanim_sayisi }}</td>
+        <td data-label="Durum">
+          {% if a.durum == 'aktif' %}
+            <span class="state state-yes">AKTİF</span>
+          {% elif a.durum == 'suresi_doldu' %}
+            <span class="state state-warn">SÜRESİ DOLDU</span>
+          {% else %}
+            <span class="state state-no" title="{{ a.iptal_at.strftime('%d.%m.%Y %H:%M') }}">İPTAL</span>
+          {% endif %}
+        </td>
+        <td class="col-actions">
+          {% if a.aktif %}
+          <form method="POST" action="{{ url_for('admin_revoke_api_key', anahtar_id=a.id) }}"
+                data-confirm="'{{ a.ad }}' anahtarı iptal edilsin mi? Bu anahtarla artık veri çekilemez.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-outline btn-sm" type="submit">İptal et</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% else %}
+<div class="empty">
+  <p class="empty-title">Henüz anahtar yok</p>
+  <p class="empty-text">API'den veri isteyen kişi için yukarıdan bir anahtar üretin.</p>
+</div>
+{% endif %}
+{% endblock %}

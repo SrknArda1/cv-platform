@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -20,15 +21,13 @@ sys.path.insert(0, str(KOK))
 _GECICI = tempfile.mkdtemp(prefix="kariyer-test-")
 os.environ["DATA_DIR"] = _GECICI
 os.environ["SECRET_KEY"] = "test-anahtari"
-os.environ["API_ANAHTARI"] = "test-api-anahtari"
 os.environ["FLASK_DEBUG"] = "1"
 
 from app import app as _uygulama, create_app, limiter, seed_departments  # noqa: E402
+from api import anahtar_uret  # noqa: E402
 from models import (db, User, Education, Experience, Certificate,  # noqa: E402
-                    Project, Department, Message)
+                    Project, Department, Message, ApiAnahtari)
 from werkzeug.security import generate_password_hash  # noqa: E402
-
-API_ANAHTARI = "test-api-anahtari"
 
 _uygulama.config["TESTING"] = True
 _uygulama.config["WTF_CSRF_ENABLED"] = False
@@ -63,6 +62,24 @@ def uygulama():
 @pytest.fixture
 def istemci(uygulama):
     return uygulama.test_client()
+
+
+def api_anahtari_olustur(ad="Test istemcisi", gun=30):
+    """Veritabanina gecerli bir API anahtari yazar ve HAM anahtari doner.
+
+    Uygulama baglami icinde cagrilmalidir.
+    """
+    ham, ozet, on_ek = anahtar_uret()
+    db.session.add(ApiAnahtari(ad=ad, on_ek=on_ek, ozet=ozet,
+                               son_gecerlilik_at=datetime.utcnow() + timedelta(days=gun)))
+    db.session.commit()
+    return ham
+
+
+@pytest.fixture
+def api_anahtari(uygulama):
+    with uygulama.app_context():
+        return api_anahtari_olustur()
 
 
 @pytest.fixture

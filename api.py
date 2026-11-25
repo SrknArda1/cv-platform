@@ -26,18 +26,26 @@ TASARIM KARARLARI -- her biri savunulabilir olmali:
 
   * Her yanit ayni iskelette: data / meta / links. Hata da ayni bicimde doner,
     boylece istemci tek bir ayristirici yazar.
+
+  * VERI ANAHTARSIZ PAYLASILMAZ. Kok adres (/api/v1/) disindaki her uc nokta
+    X-API-Key basligi ister. Anahtari yonetici panelinden koordinator uretir
+    ve kime verdigini kaydeder (bkz. models.ApiAnahtari). Veri anonim olsa da
+    "kim, ne zaman, kac kez cekti" bilinmeli ve erisim tek tikla
+    kapatilabilmeli. Yonetici panelindeki grafik oturumla calisir; tarayiciya
+    anahtar gomulmez.
 """
 import csv
-import hmac
+import hashlib
 import io
-import os
+import secrets
 from datetime import datetime
 from functools import wraps
 
-from flask import Blueprint, jsonify, make_response, request
+from flask import Blueprint, g, jsonify, make_response, request
+from flask_login import current_user
 from sqlalchemy.orm import selectinload
 
-from models import db, User, Department, Certificate, Message
+from models import db, User, Department, Certificate, Message, ApiAnahtari
 
 api = Blueprint("api", __name__, url_prefix="/api/v1")
 
@@ -55,10 +63,14 @@ CSV_OGRENCI_KOLONLARI = [
     "skills", "registered_at",
 ]
 
-# Korumali uc nokta icin anahtar. Ortam degiskeninden okunur: kodda sabit
-# anahtar tutmak, depoyu goren herkese anahtari vermek demektir.
-# Tanimlanmamissa korumali uc nokta 503 doner -- sessizce acik kalmaz.
-API_ANAHTARI = os.environ.get("API_ANAHTARI")
+# Anahtar bicimi: "kp_" + 43 karakter rastgele metin (32 bayt = 256 bit).
+# On ek, anahtarin bu sisteme ait oldugunu bir bakista belli eder (GitHub'in
+# "ghp_" on eki gibi); yanlislikla bir yere yapistirilirsa taninir.
+ANAHTAR_ON_EKI = "kp_"
+
+# Anahtarsiz acik kalan uc noktalar: yalnizca API'nin kendini tanittigi kok.
+# Veri donduren hicbir uc nokta bu listede degildir.
+ACIK_UC_NOKTALAR = {"api.kok"}
 
 
 # ---------- Ortak yanit bicimi ----------
@@ -162,39 +174,76 @@ def _api_basliklari(cevap):
     # CORS: tarayicidaki JavaScript'in baska bir alan adindan bu API'yi
     # okuyabilmesi icin gerekli. Sunucudan sunucuya cagrilarda (Python,
     # Postman, curl) devreye girmez -- same-origin policy tarayici kuralidir.
-    # Veri anonim ve salt-okunur oldugu icin "*" guvenli.
+    # "*" guvenli: veri anonim, salt-okunur ve zaten anahtar istiyor. Baska
+    # bir sitedeki JavaScript'in X-API-Key basligini gonderebilmesi icin
+    # Allow-Headers da gerekli.
     cevap.headers["Access-Control-Allow-Origin"] = "*"
-    # Ayni sorgu arka arkaya gelirse istemci onbellekten okusun; sayimlar
-    # saniyelik tazelik gerektirmiyor.
-    cevap.headers["Cache-Control"] = "public, max-age=60"
+    cevap.headers["Access-Control-Allow-Headers"] = "X-API-Key"
+    # "private": yanit anahtara bagli; aradaki ortak onbellekler (proxy)
+    # saklamasin. Vary, farkli anahtarlarin yanitlarinin karismasini onler.
+    cevap.headers["Cache-Control"] = "private, max-age=60"
+    cevap.headers["Vary"] = "X-API-Key, Cookie"
     return cevap
 
 
 # ---------- Kimlik dogrulama (middleware) ----------
 
-def anahtar_gerekli(gorunum):
-    """Korumali uc noktalar icin API anahtari denetimi.
+def anahtar_ozeti(ham_anahtar):
+    """Anahtarin veritabaninda tutulan SHA-256 ozeti."""
+    return hashlib.sha256(ham_anahtar.encode("utf-8")).hexdigest()
 
-    Dekorator, Flask'ta middleware'in karsiligidir: istek gorunum islevine
-    ulasmadan once calisir ve zinciri kesebilir.
+
+def anahtar_uret():
+    """Yeni bir anahtar uretir: (ham_anahtar, ozet, on_ek).
+
+    secrets modulu isletim sisteminin kriptografik rastgele kaynagini
+    kullanir. random modulu KULLANILMAZ: onun urettigi sayilar tahmin
+    edilebilir, anahtar icin uygun degildir.
     """
-    @wraps(gorunum)
-    def sarmalanmis(*args, **kwargs):
-        if not API_ANAHTARI:
-            return hata(503, "not_configured",
-                        "Bu uc nokta icin sunucuda API_ANAHTARI tanimlanmamis.")
+    ham = ANAHTAR_ON_EKI + secrets.token_urlsafe(32)
+    return ham, anahtar_ozeti(ham), ham[:10]
 
-        gelen = request.headers.get("X-API-Key", "")
 
-        # hmac.compare_digest sabit surede karsilastirir. Siradan "==" ilk
-        # farkli karakterde erken cikar; saldirgan yanit suresini olcerek
-        # anahtari karakter karakter bulabilir (zamanlama saldirisi).
-        if not hmac.compare_digest(gelen, API_ANAHTARI):
-            return hata(401, "unauthorized",
-                        "Gecersiz veya eksik API anahtari. X-API-Key basligi gonderin.")
+@api.before_request
+def anahtar_denetimi():
+    """Her API isteginden ONCE calisir; anahtar gecersizse istegi keser.
 
-        return gorunum(*args, **kwargs)
-    return sarmalanmis
+    Flask'ta before_request, Laravel'deki middleware'in karsiligidir: gorunum
+    fonksiyonuna hic ulasilmadan 401 donulur.
+
+    Karsilastirma, gelen anahtarin ozeti uzerinden veritabaninda yapilir.
+    Ham anahtar hicbir yerde saklanmadigi icin karakter karakter
+    karsilastirma (ve ona dayali zamanlama saldirisi) yoktur.
+    """
+    if request.endpoint in ACIK_UC_NOKTALAR or request.method == "OPTIONS":
+        return None
+
+    # Yonetici panelindeki grafik ayni siteden, oturum acmis yonetici adina
+    # istek atar. Tarayicidaki JavaScript'e anahtar gomulseydi sayfa
+    # kaynagini acan herkes anahtari gorurdu.
+    if current_user.is_authenticated and current_user.role == "admin":
+        return None
+
+    gelen = request.headers.get("X-API-Key", "").strip()
+    if not gelen:
+        return hata(401, "unauthorized",
+                    "API anahtari gerekli. X-API-Key basligi ile gonderin; "
+                    "anahtari kariyer merkezi koordinatorunden isteyin.")
+
+    kayit = ApiAnahtari.query.filter_by(ozet=anahtar_ozeti(gelen)).first()
+    if kayit is None or kayit.iptal_at is not None:
+        return hata(401, "unauthorized", "Gecersiz ya da iptal edilmis API anahtari.")
+    if kayit.suresi_doldu:
+        # Ayri mesaj: istemci neden reddedildigini anlasin ve yeni anahtar istesin.
+        return hata(401, "key_expired",
+                    "API anahtarinin suresi doldu. Koordinatorden yeni anahtar isteyin.")
+
+    # Kim, ne zaman, kac kez: erisim kaydi.
+    kayit.son_kullanim_at = datetime.utcnow()
+    kayit.kullanim_sayisi = (kayit.kullanim_sayisi or 0) + 1
+    db.session.commit()
+    g.api_anahtari = kayit
+    return None
 
 
 # ---------- Sorgu parametresi dogrulamasi ----------
@@ -287,13 +336,15 @@ def kok():
         "version": SURUM,
         "description": "Ogrenci-kurum eslestirme platformunun anonim veri seti.",
         "privacy": "Kisisel veri (ad, e-posta, telefon, transkript) donmez.",
+        "authentication": ("Bu adres disindaki tum uc noktalar X-API-Key basligi ister. "
+                           "Anahtari kariyer merkezi koordinatoru verir."),
         "endpoints": [
             {"path": "/api/v1/ozet", "method": "GET", "returns": "Genel sayimlar"},
             {"path": "/api/v1/ogrenciler", "method": "GET", "returns": "Anonim ogrenci kayitlari (sayfalanmis)"},
             {"path": "/api/v1/ogrenciler/<id>", "method": "GET", "returns": "Tek ogrenci kaydi"},
             {"path": "/api/v1/bolumler", "method": "GET", "returns": "Bolum bazinda dagilim"},
             {"path": "/api/v1/yetkinlikler", "method": "GET", "returns": "Yetkinlik frekansi"},
-            {"path": "/api/v1/ozet/detay", "method": "GET", "returns": "Ayrintili metrikler (X-API-Key gerekir)"},
+            {"path": "/api/v1/ozet/detay", "method": "GET", "returns": "Ayrintili metrikler"},
         ],
         "filters": {
             "/api/v1/ogrenciler": [
@@ -473,14 +524,10 @@ def yetkinlikler():
 
 
 @api.route("/ozet/detay")
-@anahtar_gerekli
 def ozet_detay():
-    """Ayrintili metrikler -- API ANAHTARI gerektirir.
+    """Ayrintili metrikler: kayit egrisi, onay hunisi, mesaj hacmi.
 
-    Acik uc noktalardan farki, isletme tarafina ait sayimlar icermesi:
-    kayit egrisi, onay hunisi, mesaj hacmi. Yine kisisel veri yok; buradaki
-    koruma, verinin degeri kadar KIMLIK DOGRULAMA KATMANINI gostermek icin de
-    var.
+    Kisisel veri yok; diger uc noktalar gibi API anahtari ister.
     """
     ogrenciler_ = ogrenci_sorgusu().all()
 

@@ -1,4 +1,5 @@
 import os
+import base64
 from functools import wraps
 from io import BytesIO
 from datetime import datetime, timedelta
@@ -6,7 +7,8 @@ from urllib.parse import quote
 import unicodedata
 import re
 
-from flask import Flask, render_template, redirect, url_for, request, flash, abort, send_from_directory, make_response
+from flask import Flask, render_template, redirect, url_for, request, flash, abort, send_from_directory, make_response, session
+from markupsafe import Markup, escape
 from flask_login import (
     LoginManager, login_user, logout_user, login_required, current_user
 )
@@ -27,8 +29,9 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
 from models import (db, User, Education, Experience, Certificate, Project,
-                    Department, Message)
-from api import api as api_blueprint, hata_yaniti as api_hata_yaniti, ogrenci_sorgusu
+                    Department, Message, ApiAnahtari)
+from api import (api as api_blueprint, hata_yaniti as api_hata_yaniti, ogrenci_sorgusu,
+                 anahtar_uret)
 
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 
@@ -214,6 +217,44 @@ def dosyayi_sil(klasor, dosya_adi):
         pass
 
 
+def giris_yap(user):
+    """Oturumu acar ve son giris zamanini kaydeder.
+
+    son_giris_at saklama suresi icin gerekli: uzun suredir kullanilmayan
+    hesabin verisi "flask saklama-suresi" ile silinir (KVKK md. 7).
+    """
+    user.son_giris_at = datetime.utcnow()
+    db.session.commit()
+    login_user(user)
+
+
+def hesabi_sil(user):
+    """Hesabi ve ona bagli HER SEYI siler. GERI ALINAMAZ.
+
+    Uc yerden cagrilir: yonetici silmesi, ogrencinin kendi silme talebi
+    (KVKK md. 11) ve saklama suresi komutu. Tek yerde durmasi, uc yolun da
+    ayni seyi sildiginden emin olmayi saglar.
+
+      * Egitim/deneyim/sertifika/proje: cascade ile veritabanindan gider.
+      * Mesajlar: kisinin yazdigi ve ona yazilan mesajlar da kisisel veridir;
+        cascade tanimli olmadigi icin acikca silinir.
+      * Transkript ve fotograf: diskte durur, ayrica silinir. Aksi halde kayit
+        gitse de belge sunucuda kalirdi.
+    """
+    dosyayi_sil(TRANSCRIPT_FOLDER, user.transcript_filename)
+    dosyayi_sil(PHOTO_FOLDER, user.photo_filename)
+    Message.query.filter(
+        (Message.sender_id == user.id) | (Message.recipient_id == user.id)
+    ).delete(synchronize_session=False)
+    db.session.delete(user)
+    db.session.commit()
+
+
+def kvkk_onaylandi_mi():
+    """Kayit formundaki aydinlatma metni kutusu isaretlenmis mi?"""
+    return request.form.get("kvkk_onay") == "evet"
+
+
 def allowed_file(filename):
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_TRANSCRIPT_EXTENSIONS
 
@@ -259,6 +300,27 @@ def guvenli_baglanti(adres):
     if ":" in adres.split("/", 1)[0]:
         return ""
     return "https://" + adres
+
+
+# --- CV PDF sablonlari icin Jinja suzgecleri ---
+#
+# Sablonlar xhtml2pdf ile PDF'e cevriliyor; o motorda white-space:pre-wrap yok
+# ve bosluksuz uzun metin satira sigmiyor, bu yuzden bu isleri Python'da yapiyoruz.
+
+@app.template_filter("nl2br")
+def nl2br(metin):
+    """Satir sonlarini <br /> yapar. Metin once KACIRILIR, yani ogrencinin
+    yazdigi '<' ve '&' PDF'e HTML olarak girmez."""
+    parcalar = (metin or "").replace("\r\n", "\n").replace("\r", "\n").strip().split("\n")
+    return Markup("<br />").join(escape(p) for p in parcalar)
+
+
+@app.template_filter("kisa_url")
+def kisa_url(adres, uzunluk=70):
+    """Cok uzun adresleri keser. xhtml2pdf bosluksuz uzun metni satira
+    sigdiramaz, tablo hucresinden tasar."""
+    adres = (adres or "").strip()
+    return adres if len(adres) <= uzunluk else adres[: uzunluk - 1] + "…"
 
 
 def parse_dynamic_rows(prefix, fields, required_field):
@@ -369,8 +431,13 @@ def kvkk():
 
 
 @app.route("/api")
+@login_required
+@role_required("admin")
 def api_docs():
-    """API'nin insan yuzu.
+    """API'nin insan yuzu. YALNIZCA YONETICI gorur.
+
+    Veri anahtarsiz paylasilmadigi icin belgeyi herkese acik tutmanin anlami
+    yok; anahtari alan kisiye belge koordinator tarafindan iletilir.
 
     /api/v1 altindaki uc noktalar JSON doner ve tarayicida ciplak metin gibi
     gorunur. Bu sayfa onlari listeler, ne dondurduklerini anlatir ve indirme
@@ -445,6 +512,9 @@ def student_register():
         if not email or not password or not full_name:
             return hatayla_don("Lütfen tüm alanları doldurun.")
 
+        if not kvkk_onaylandi_mi():
+            return hatayla_don("Kayıt için aydınlatma metnini okuyup onaylamanız gerekiyor.")
+
         hata = kayit_dogrula(email, password, password2)
         if hata:
             return hatayla_don(hata)
@@ -457,11 +527,12 @@ def student_register():
             password_hash=generate_password_hash(password),
             role="student",
             full_name=full_name,
-            is_approved=True  # Öğrenci doğrudan aktif
+            is_approved=True,  # Öğrenci doğrudan aktif
+            kvkk_onay_at=datetime.utcnow(),
         )
         db.session.add(user)
         db.session.commit()
-        login_user(user)
+        giris_yap(user)
         flash("Kayıt başarılı, şimdi özgeçmiş bilgilerinizi girebilirsiniz.", "success")
         return redirect(url_for("student_cv_form"))
 
@@ -481,7 +552,7 @@ def student_login():
         user = User.query.filter_by(email=email, role="student").first()
 
         if user and check_password_hash(user.password_hash, password):
-            login_user(user)
+            giris_yap(user)
             return redirect(url_for("student_dashboard"))
 
         guvenlik_log.warning(
@@ -624,6 +695,9 @@ def company_register():
         if not email or not password or not company_name:
             return hatayla_don("Lütfen tüm alanları doldurun.")
 
+        if not kvkk_onaylandi_mi():
+            return hatayla_don("Kayıt için aydınlatma metnini okuyup onaylamanız gerekiyor.")
+
         hata = kayit_dogrula(email, password, password2)
         if hata:
             return hatayla_don(hata)
@@ -637,7 +711,8 @@ def company_register():
             role="company",
             company_name=company_name,
             contact_person=contact_person,
-            is_approved=False  # <-- Yönetici onayı bekleyecek
+            is_approved=False,  # <-- Yönetici onayı bekleyecek
+            kvkk_onay_at=datetime.utcnow(),
         )
         db.session.add(user)
         db.session.commit()
@@ -671,7 +746,7 @@ def company_login():
                 flash("Hesabınız henüz onaylanmadı. Kampüs koordinatörünün onayını bekleyiniz.", "error")
                 return redirect(url_for("company_login"))
 
-            login_user(user)
+            giris_yap(user)
             return redirect(url_for("company_dashboard"))
 
         guvenlik_log.warning(
@@ -851,6 +926,120 @@ def student_detail(student_id):
     return render_template("cv_detail.html", student=student, is_own_preview=False)
 
 
+# ---------- CV PDF: ortak yardimcilar ----------
+
+# PDF kutuphanesinin acabilecegi resim bicimleri. Liste acik tutuluyor cunku
+# desteklenmeyen bir bicim PDF uretimini tamamen cokertir; resimsiz bir CV,
+# hata sayfasindan iyidir. (png, jpg ve webp sorunsuz gomuluyor.)
+PDF_RESIM_BICIMLERI = (".png", ".jpg", ".jpeg", ".webp")
+
+
+def pdf_foto_adi(student):
+    """Fotograf PDF'e girebilecek durumdaysa dosya adini, degilse None doner."""
+    foto = student.photo_filename
+    if not foto:
+        return None
+    uygun = foto.lower().endswith(PDF_RESIM_BICIMLERI)
+    varmi = os.path.exists(os.path.join(PHOTO_FOLDER, os.path.basename(foto)))
+    return foto if (uygun and varmi) else None
+
+
+def pdf_link_callback(uri, rel):
+    """Sablondaki goreli yollari diskteki gercek dosyaya cevirir.
+
+    Profil fotograflari static/ altinda DEGIL, DATA_DIR altindaki
+    uploads/photos klasorunde duruyor (kalici disk). Bu yuzden ayri
+    ele alinmalari gerekiyor; yoksa xhtml2pdf dosyayi bulamaz ve
+    resim PDF'e hic girmez.
+    """
+    if uri.startswith("data:"):
+        # pdf_foto_uri() fotografi data URI olarak gomer; yola cevrilmemeli.
+        return uri
+    if uri.startswith("uploads/photos/"):
+        return os.path.join(PHOTO_FOLDER, os.path.basename(uri))
+    if uri.startswith("static/"):
+        return os.path.join(BASE_DIR, uri)
+    return os.path.join(BASE_DIR, "static", uri)
+
+
+def pdf_uret(sablon, **baglam):
+    """Sablonu PDF'e cevirir. Basarisizsa None, basariliysa PDF baytlari doner."""
+    html_content = render_template(sablon, **baglam)
+    pdf_buffer = BytesIO()
+    pisa_status = pisa.CreatePDF(
+        src=html_content,
+        dest=pdf_buffer,
+        encoding="utf-8",
+        link_callback=pdf_link_callback,
+    )
+    if pisa_status.err:
+        return None
+    return pdf_buffer.getvalue()
+
+
+def _daire_kes(foto, zemin, halka="#ffffff", halka_orani=0.035):
+    """Kare bir fotografi daire seklinde keser, beyaz ince bir halka ekler.
+
+    xhtml2pdf'te border-radius yok; yuvarlak cerceve ancak resmin kendisi
+    yuvarlaksa elde edilir. Kenarlar puruzsuz olsun diye maskeler 4 kat
+    buyuk cizilip kucultuluyor. Arka plan SAYDAM birakilmiyor, sablonun
+    zemin rengiyle dolduruluyor: saydam PNG'nin PDF'e her surumde ayni
+    gomulecegi garanti degil, duz renk her yerde ayni gorunur.
+    """
+    from PIL import Image, ImageDraw
+
+    n = foto.size[0]
+    kat = 4
+    hal = max(2, int(n * halka_orani))
+
+    dis = Image.new("L", (n * kat, n * kat), 0)
+    ImageDraw.Draw(dis).ellipse((0, 0, n * kat - 1, n * kat - 1), fill=255)
+    ic = Image.new("L", (n * kat, n * kat), 0)
+    ImageDraw.Draw(ic).ellipse((hal * kat, hal * kat, (n - hal) * kat - 1, (n - hal) * kat - 1), fill=255)
+    dis = dis.resize((n, n), Image.LANCZOS)
+    ic = ic.resize((n, n), Image.LANCZOS)
+
+    tuval = Image.new("RGB", (n, n), zemin)
+    tuval.paste(Image.new("RGB", (n, n), halka), (0, 0), dis)
+    tuval.paste(foto, (0, 0), ic)
+    return tuval
+
+
+def pdf_foto_uri(dosya_adi, bicim, zemin="#ffffff"):
+    """Profil fotografini PDF icin hazirlar ve data URI olarak doner.
+
+    bicim: "yuvarlak" (kare kirpilip daire kesilir) veya "dikdortgen" (3:4
+    vesikalik orani). Ogrencinin yukledigi fotograf her oranda olabilir;
+    sablonda width ve height'i elle vermek fotografi ezerdi, bu yuzden
+    resim burada ortadan kirpilip hedef orana getiriliyor.
+
+    Fotograf bozuksa veya acilamiyorsa None doner: fotografsiz bir CV,
+    hata sayfasindan iyidir.
+    """
+    from PIL import Image, ImageOps
+
+    yol = os.path.join(PHOTO_FOLDER, os.path.basename(dosya_adi))
+    try:
+        with Image.open(yol) as kaynak:
+            kaynak = ImageOps.exif_transpose(kaynak).convert("RGB")
+            boyut = (360, 360) if bicim == "yuvarlak" else (300, 400)
+            # centering y=0.3: yuz genelde karenin ust yarisindadir
+            foto = ImageOps.fit(kaynak, boyut, Image.LANCZOS, centering=(0.5, 0.3))
+        tampon = BytesIO()
+        if bicim == "yuvarlak":
+            _daire_kes(foto, zemin).save(tampon, "PNG")
+            tur = "image/png"
+        else:
+            foto.save(tampon, "JPEG", quality=88)
+            tur = "image/jpeg"
+    except Exception as hata:
+        logging.getLogger("pdf").warning("Fotograf PDF icin hazirlanamadi: %s", hata)
+        return None
+    return f"data:{tur};base64," + base64.b64encode(tampon.getvalue()).decode("ascii")
+
+
+# ---------- CV PDF: mevcut tek sayfalik indirme ----------
+
 @app.route("/company/student/<int:student_id>/pdf")
 @app.route("/student/cv-pdf", endpoint="download_own_cv_pdf")
 @login_required
@@ -871,59 +1060,105 @@ def download_student_cv_pdf(student_id=None):
         abort(403)
 
     student = User.query.filter_by(id=student_id, role="student").first_or_404()
-    
-    # Fotograf yalnizca PDF kutuphanesinin acabilecegi bicimdeyse gonderilir.
-    # Ucu de test edildi: png, jpg ve webp sorunsuz gomuluyor. Liste yine de
-    # acik tutuluyor cunku desteklenmeyen bir bicim PDF uretimini tamamen
-    # cokertir; resimsiz bir CV, hata sayfasindan iyidir.
-    PDF_RESIM_BICIMLERI = (".png", ".jpg", ".jpeg", ".webp")
-    foto = student.photo_filename
-    if foto:
-        uygun = foto.lower().endswith(PDF_RESIM_BICIMLERI)
-        varmi = os.path.exists(os.path.join(PHOTO_FOLDER, foto))
-        if not (uygun and varmi):
-            foto = None
 
-    html_content = render_template("cv_pdf.html", student=student, foto=foto)
-    pdf_buffer = BytesIO()
-    
-    def link_callback(uri, rel):
-        """Sablondaki goreli yollari diskteki gercek dosyaya cevirir.
-
-        Profil fotograflari static/ altinda DEGIL, DATA_DIR altindaki
-        uploads/photos klasorunde duruyor (kalici disk). Bu yuzden ayri
-        ele alinmalari gerekiyor; yoksa xhtml2pdf dosyayi bulamaz ve
-        resim PDF'e hic girmez.
-        """
-        if uri.startswith("uploads/photos/"):
-            return os.path.join(PHOTO_FOLDER, os.path.basename(uri))
-        if uri.startswith("static/"):
-            return os.path.join(BASE_DIR, uri)
-        return os.path.join(BASE_DIR, "static", uri)
-
-    pisa_status = pisa.CreatePDF(
-        src=html_content,
-        dest=pdf_buffer,
-        encoding="utf-8",
-        link_callback=link_callback
-    )
-    
-    if pisa_status.err:
+    pdf_data = pdf_uret("cv_pdf.html", student=student, foto=pdf_foto_adi(student))
+    if pdf_data is None:
         flash("PDF oluşturulurken bir hata meydana geldi.", "error")
         return redirect(url_for("student_detail", student_id=student.id))
-        
-    pdf_data = pdf_buffer.getvalue()
 
-    raw_name = student.full_name or "Ogrenci"
-    clean_name = unicodedata.normalize("NFKD", raw_name).encode("ASCII", "ignore").decode("utf-8")
-    clean_name = re.sub(r'[^a-zA-Z0-9_-]', '_', clean_name.strip())
-    ascii_filename = f"CV_{clean_name or 'Ogrenci'}.pdf"
-    utf8_filename = quote(f"CV_{raw_name}.pdf")
-    
+    # Dosya adi tek yerden: Turkce karakterleri de dogru isleyen cv_dosya_adlari.
+    ascii_ad, utf8_ad = cv_dosya_adlari(student.full_name)
     response = make_response(pdf_data)
     response.headers["Content-Type"] = "application/pdf"
-    response.headers["Content-Disposition"] = f"attachment; filename=\"{ascii_filename}\"; filename*=UTF-8''{utf8_filename}"
+    response.headers["Content-Disposition"] = (
+        f"attachment; filename=\"{ascii_ad}\"; filename*=UTF-8''{quote(utf8_ad)}"
+    )
     return response
+
+
+# ---------- CV PDF: sablon secerek indirme ----------
+#
+# Numara -> sablon. "foto" sablonun fotografi nasil gosterdigini soyler:
+#   None                      fotografsiz (Sade, Akademik)
+#   ("yuvarlak", zemin_rengi) daire; zemin, fotografin durdugu bolgenin rengi
+#   ("dikdortgen", None)      3:4 vesikalik
+# Sablonlar xhtml2pdf icin yazildi: flex/grid yok, her cok kolonlu yerlesim
+# <table>. Sablon eklerken bu sozluge bir satir + templates/cv_templates/
+# altina bir dosya yeter.
+CV_SABLONLARI = {
+    1: {"ad": "Sade",        "dosya": "cv_templates/template_1.html", "foto": None},
+    2: {"ad": "Modern",      "dosya": "cv_templates/template_2.html", "foto": ("yuvarlak", "#1f2a44")},
+    3: {"ad": "Profesyonel", "dosya": "cv_templates/template_3.html", "foto": ("dikdortgen", None)},
+    4: {"ad": "Akademik",    "dosya": "cv_templates/template_4.html", "foto": None},
+    5: {"ad": "Yaratıcı",    "dosya": "cv_templates/template_5.html", "foto": ("yuvarlak", "#0f5c63")},
+    6: {"ad": "Klasik",      "dosya": "cv_templates/template_6.html", "foto": ("dikdortgen", None)},
+}
+
+_TR_ASCII = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
+
+
+def cv_dosya_adlari(ad_soyad):
+    """('Ad_Soyad_CV.pdf', 'Ad_Soyad_CV.pdf' Turkce karakterli) cifti doner.
+
+    NFKD tek basina yetmez: 'ı' ayrismaz ve ASCII'ye cevrilirken kaybolur
+    ('Kırıkkale' -> 'Krkkale'). Once Turkce harfler elle esleniyor.
+    """
+    ad = (ad_soyad or "").strip() or "Ogrenci"
+    ascii_ad = unicodedata.normalize("NFKD", ad.translate(_TR_ASCII)).encode("ascii", "ignore").decode("ascii")
+    ascii_ad = re.sub(r"[^A-Za-z0-9]+", "_", ascii_ad).strip("_") or "Ogrenci"
+    # filename* icin gercek ad: bosluklar alt cizgi, dosya sistemi icin
+    # sakincali karakterler atilir.
+    gercek_ad = re.sub(r'[\\/:;*?"<>|\x00-\x1f\x7f]+', "", ad)
+    gercek_ad = re.sub(r"\s+", "_", gercek_ad).strip("_.") or "Ogrenci"
+    return f"{ascii_ad}_CV.pdf", f"{gercek_ad}_CV.pdf"
+
+
+@app.route("/download_template/<int:template_id>")
+@login_required
+@role_required("student")
+# PDF uretimi islemciyi yorar; yine de bir sinifin ayni IP'den (NAT) ayni anda
+# indirebilmesi icin sinir genis tutuldu.
+@limiter.limit("30 per minute; 300 per hour")
+def download_template(template_id):
+    """Oturum acmis ogrencinin CV'sini secilen sablonla PDF olarak indirir.
+
+    1-6 disindaki numara 404 doner. Yalnizca ogrencinin KENDI verisi
+    kullanilir (adreste ogrenci numarasi yok), baskasinin CV'sini indirmek
+    icin parametre oynatilamaz.
+    """
+    sablon = CV_SABLONLARI.get(template_id)
+    if sablon is None:
+        abort(404)
+
+    student = current_user._get_current_object()
+
+    foto_uri = None
+    foto_adi = pdf_foto_adi(student)
+    if sablon["foto"] and foto_adi:
+        bicim, zemin = sablon["foto"]
+        foto_uri = pdf_foto_uri(foto_adi, bicim, zemin)
+
+    yetkinlikler = [y.strip() for y in (student.skills or "").split(",") if y.strip()]
+
+    pdf_data = pdf_uret(
+        sablon["dosya"],
+        student=student,
+        foto_uri=foto_uri,
+        yetkinlikler=yetkinlikler,
+    )
+    if pdf_data is None:
+        flash("PDF oluşturulurken bir hata meydana geldi.", "error")
+        return redirect(url_for("student_cv_form"))
+
+    ascii_ad, utf8_ad = cv_dosya_adlari(student.full_name)
+    yanit = make_response(pdf_data)
+    yanit.mimetype = "application/pdf"
+    yanit.headers["Content-Disposition"] = (
+        f'attachment; filename="{ascii_ad}"; filename*=UTF-8\'\'{quote(utf8_ad)}'
+    )
+    # Kisisel veri iceriyor: ara bellekte ve paylasimli vekillerde kalmasin.
+    yanit.headers["Cache-Control"] = "private, no-store"
+    return yanit
 
 
 @app.route("/company/transcript/<int:student_id>")
@@ -1084,7 +1319,7 @@ def admin_login():
 
         user = User.query.filter_by(email=email, role="admin").first()
         if user and check_password_hash(user.password_hash, password):
-            login_user(user)
+            giris_yap(user)
             guvenlik_log.info(
                 "Yonetici girisi: %s (IP: %s)", email, get_remote_address())
             return redirect(url_for("admin_overview"))
@@ -1305,19 +1540,9 @@ def admin_delete_user(user_id):
         flash("Yönetici hesapları buradan silinemez.", "error")
         return redirect(url_for("admin_students"))
 
-    # Diskteki dosyalari temizle
-    for klasor, dosya in ((TRANSCRIPT_FOLDER, user.transcript_filename),
-                          (PHOTO_FOLDER, user.photo_filename)):
-        if dosya:
-            try:
-                os.remove(os.path.join(klasor, dosya))
-            except OSError:
-                pass        # dosya zaten yoksa sorun degil
-
     ad = user.full_name or user.company_name or user.email
     eposta, rol = user.email, user.role
-    db.session.delete(user)
-    db.session.commit()
+    hesabi_sil(user)
 
     guvenlik_log.warning("Hesap silindi: %s (%s), silen yonetici=%s",
                          eposta, rol, current_user.email)
@@ -1381,6 +1606,133 @@ def admin_delete_department(department_id):
         flash(f"'{department.name}' bölümü silindi.", "success")
 
     return redirect(url_for("admin_departments"))
+
+
+# ---------- KVKK: ilgili kişinin silme talebi ----------
+
+@app.route("/student/hesap-sil", methods=["POST"])
+@login_required
+@role_required("student")
+@limiter.limit("10 per hour")
+def student_delete_account():
+    """Ogrenci kendi hesabini ve tum verisini siler (KVKK md. 7 ve md. 11).
+
+    Yanlislikla tiklamaya karsi sifre tekrar istenir. Silme geri alinamaz;
+    yedeklerde kalan kopyalar yedek saklama suresi dolunca kendiliginden
+    gider ("flask yedekle" son N yedegi tutar).
+    """
+    if not check_password_hash(current_user.password_hash, request.form.get("password", "")):
+        flash("Şifre hatalı; hesabınız silinmedi.", "error")
+        return redirect(url_for("student_dashboard"))
+
+    user = db.session.get(User, current_user.id)
+    eposta = user.email
+    logout_user()
+    hesabi_sil(user)
+    guvenlik_log.warning("Ogrenci kendi hesabini sildi (KVKK silme talebi): %s", eposta)
+    flash("Hesabınız ve tüm kayıtlarınız silindi.", "success")
+    return redirect(url_for("index"))
+
+
+# ---------- Yönetici: API anahtarları ----------
+
+# Anahtar gecerlilik secenekleri (gun -> etiket). Suresiz secenek BILEREK yok:
+# her erisim bir gun kendiliginden kapanmali.
+API_ANAHTAR_SURELERI = {7: "7 gün", 30: "30 gün", 90: "3 ay", 180: "6 ay", 365: "1 yıl"}
+API_ANAHTAR_VARSAYILAN_SURE = 30
+
+# Iptal edilen ya da suresi dolan bir anahtar bu kadar gun sonra kayit olarak
+# da silinir; o zamana dek listede "iptal/suresi doldu" olarak kalir, boylece
+# yonetici son durumu gorebilir. Kalici denetim izi zaten guvenlik_log'da
+# tutuldugu icin eski satiri veritabaninda suresiz saklamanin degeri sinirli.
+# Daha kisa/uzun istenirse yalnizca bu sayi degistirilir.
+API_ANAHTAR_SAKLAMA_GUN = 7
+
+
+def eski_api_anahtarlarini_temizle():
+    """Saklama suresini asmis (iptal edilmis ya da suresi dolmus) anahtarlari siler.
+
+    Zamanlanmis bir is (cron) yok; temizlik yonetici anahtar sayfasini her
+    actiginda firsatci olarak yapilir. Silinen anahtar sayisini doner.
+    """
+    sinir = datetime.utcnow() - timedelta(days=API_ANAHTAR_SAKLAMA_GUN)
+    silinecek = ApiAnahtari.query.filter(
+        db.or_(
+            db.and_(ApiAnahtari.iptal_at.isnot(None), ApiAnahtari.iptal_at < sinir),
+            db.and_(ApiAnahtari.iptal_at.is_(None), ApiAnahtari.son_gecerlilik_at < sinir),
+        )
+    ).all()
+    for anahtar in silinecek:
+        db.session.delete(anahtar)
+    if silinecek:
+        db.session.commit()
+        guvenlik_log.info("%d eski API anahtari kaydi otomatik silindi (saklama %d gun)",
+                          len(silinecek), API_ANAHTAR_SAKLAMA_GUN)
+    return len(silinecek)
+
+
+@app.route("/admin/api-anahtarlari", methods=["GET", "POST"])
+@login_required
+@role_required("admin")
+def admin_api_keys():
+    """API anahtari uretme ve listeleme.
+
+    Uretilen anahtar YALNIZCA BIR KEZ gosterilir; veritabanina yalnizca
+    ozeti yazilir.
+
+    POST-Redirect-GET: POST'tan sonra ayni sayfaya yonlendirilir. Yonlendirme
+    olmasaydi tarayicida "yenile" formu tekrar gonderir ve her yenilemede
+    yeni bir anahtar uretilirdi. Ham anahtar yonlendirme arasinda oturumda
+    tasinir ve GET'te session.pop ile okunup HEMEN silinir; ikinci GET'te
+    artik yoktur.
+    """
+    if request.method == "POST":
+        ad = request.form.get("ad", "").strip()
+        sure = request.form.get("sure_gun", type=int)
+        if not ad:
+            flash("Anahtarın kime verildiğini yazın.", "error")
+        elif len(ad) > 120:
+            flash("Ad en fazla 120 karakter olabilir.", "error")
+        elif sure not in API_ANAHTAR_SURELERI:
+            flash("Geçerlilik süresini listeden seçin.", "error")
+        else:
+            ham, ozet, on_ek = anahtar_uret()
+            simdi = datetime.utcnow()
+            db.session.add(ApiAnahtari(ad=ad, on_ek=on_ek, ozet=ozet,
+                                       olusturan_id=current_user.id,
+                                       olusturma_at=simdi,
+                                       son_gecerlilik_at=simdi + timedelta(days=sure)))
+            db.session.commit()
+            guvenlik_log.info("API anahtari uretildi: %s (%s), yonetici=%s",
+                              ad, on_ek, current_user.email)
+            session["yeni_api_anahtari"] = {
+                "ad": ad, "deger": ham,
+                "bitis": (simdi + timedelta(days=sure)).strftime("%d.%m.%Y")}
+        return redirect(url_for("admin_api_keys"))
+
+    yeni_anahtar = session.pop("yeni_api_anahtari", None)
+    eski_api_anahtarlarini_temizle()
+    anahtarlar = ApiAnahtari.query.order_by(ApiAnahtari.iptal_at.isnot(None),
+                                            ApiAnahtari.olusturma_at.desc()).all()
+    return render_template("admin_api_keys.html", anahtarlar=anahtarlar,
+                           yeni_anahtar=yeni_anahtar, sureler=API_ANAHTAR_SURELERI,
+                           varsayilan_sure=API_ANAHTAR_VARSAYILAN_SURE,
+                           taban=request.url_root.rstrip("/"))
+
+
+@app.route("/admin/api-anahtarlari/<int:anahtar_id>/iptal", methods=["POST"])
+@login_required
+@role_required("admin")
+def admin_revoke_api_key(anahtar_id):
+    """Anahtari iptal eder. Kayit silinmez: kimin ne zaman eristigi kalir."""
+    anahtar = ApiAnahtari.query.get_or_404(anahtar_id)
+    if anahtar.aktif:
+        anahtar.iptal_at = datetime.utcnow()
+        db.session.commit()
+        guvenlik_log.warning("API anahtari iptal edildi: %s (%s), yonetici=%s",
+                             anahtar.ad, anahtar.on_ek, current_user.email)
+        flash(f"'{anahtar.ad}' anahtarı iptal edildi; artık veri çekemez.", "success")
+    return redirect(url_for("admin_api_keys"))
 
 
 # ---------- Çıkış ----------
@@ -1754,6 +2106,56 @@ def bolum_ice_aktar(dosya, kuru):
 # ---------------------------------------------------------------------------
 # Zamanlanmis gorev: veritabani yedegi
 # ---------------------------------------------------------------------------
+
+@app.cli.command("saklama-suresi")
+@click.option("--ay", default=24, show_default=True, type=click.IntRange(1, 240),
+              help="Bu kadar ay giris yapilmayan hesaplar silinir.")
+@click.option("--uygula", is_flag=True,
+              help="Gercekten sil. Verilmezse yalnizca liste gosterilir.")
+def saklama_suresi(ay, uygula):
+    """Saklama suresi dolan ogrenci hesaplarini listeler ya da siler.
+
+    KVKK md. 7: isleme amaci ortadan kalkan kisisel veri silinir. Mezun
+    portalinin amaci is bulmaktir; uzun suredir giris yapmayan hesabin
+    verisini tutmak icin bir sebep kalmaz. Silme, Yok Etme veya Anonim Hale
+    Getirme Yonetmeligi periyodik imhanin en fazla 6 ayda bir yapilmasini
+    istedigi icin komut zamanlanmis gorev olarak calistirilabilir.
+
+    VARSAYILAN OLARAK HICBIR SEY SILMEZ. Once listeyi gorun, sonra --uygula.
+
+      flask --app app saklama-suresi            # kimler silinecek?
+      flask --app app saklama-suresi --uygula   # sil
+
+    Son giris bilgisi olmayan (bu ozellikten once acilmis) hesaplarda kayit
+    tarihi esas alinir. Yalnizca ogrenci hesaplari kapsanir; kurum hesaplari
+    koordinatorun onay kaydina bagli oldugu icin elle yonetilir.
+    """
+    simdi = datetime.utcnow()
+    sinir = simdi - timedelta(days=30 * ay)
+    adaylar = [
+        u for u in User.query.filter_by(role="student").all()
+        if (u.son_giris_at or u.created_at or simdi) < sinir
+    ]
+
+    click.echo(f"Sinir: {ay} ay ({sinir:%Y-%m-%d} oncesinden beri giris yok)")
+    click.echo(f"Suresi dolan ogrenci hesabi: {len(adaylar)}")
+    for u in adaylar:
+        son = u.son_giris_at or u.created_at
+        click.echo(f"  #{u.id}  son etkinlik {son:%Y-%m-%d}")
+
+    if not adaylar:
+        return
+    if not uygula:
+        click.echo("Hicbir sey silinmedi. Silmek icin --uygula ekleyin "
+                   "(once 'flask yedekle' ile yedek alin).")
+        return
+
+    for u in adaylar:
+        hesabi_sil(u)
+    guvenlik_log.warning("Saklama suresi: %d ogrenci hesabi silindi (sinir %d ay)",
+                         len(adaylar), ay)
+    click.echo(f"{len(adaylar)} hesap ve bagli tum veriler silindi.")
+
 
 @app.cli.command("yedekle")
 @click.option("--sakla", default=7, show_default=True, type=click.IntRange(min=1),

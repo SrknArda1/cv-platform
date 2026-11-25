@@ -10,16 +10,20 @@ Veri kaynagi platformun kendi REST API'si (anonim, kisisel veri yok).
 Bu, ders kitabindaki "API ile entegrasyon" ilkesinin ornegi: rapor araci
 veritabanina dogrudan baglanmaz, yalnizca yayinlanan arayuzu kullanir.
 
-Kullanim:
-    python araclar/yetkinlik_raporu.py                         # yerel sunucu
-    python araclar/yetkinlik_raporu.py --kaynak https://.../api/v1/ogrenciler?format=csv
-    python araclar/yetkinlik_raporu.py --kaynak indirilen.csv  # dosyadan
+Kullanim (API anahtari gerekir; yonetici panelinden alinir):
+    python araclar/yetkinlik_raporu.py --anahtar kp_...        # yerel sunucu
+    python araclar/yetkinlik_raporu.py --anahtar kp_... --kaynak https://.../api/v1/ogrenciler?format=csv
+    python araclar/yetkinlik_raporu.py --kaynak indirilen.csv  # dosyadan (anahtar gerekmez)
+
+Anahtar komut satirina yazilmak istenmezse KARIYER_API_ANAHTARI ortam
+degiskeninden de okunur (komut gecmisinde gorunmez).
 
 Cikti: ekrana tablo, rapor/ klasorune uc CSV (Excel'de acilir).
 pandas yalnizca gelistirme bagimliligidir (requirements-dev.txt); sunucuya
 kurulmaz.
 """
 import argparse
+import os
 from pathlib import Path
 
 import click
@@ -30,9 +34,19 @@ ABC_SINIRLARI = (80, 95)  # kumulatif pay: %80'e kadar A, %95'e kadar B
 TAHMIN_PENCERESI = 3       # hareketli ortalama: son 3 ayin ortalamasi
 
 
-def veriyi_oku(kaynak):
+def veriyi_oku(kaynak, anahtar=None):
     """API CSV'si ';' ayiricili ve BOM'ludur (Excel icin); pandas ikisini de
-    okur. Yetkinlikler tek hucrede ' | ' ile birlestirilmistir."""
+    okur. Yetkinlikler tek hucrede ' | ' ile birlestirilmistir.
+
+    Kaynak bir adresse anahtar X-API-Key basliginda gonderilir: pandas,
+    http adreslerinde storage_options'i istek basligi olarak kullanir.
+    """
+    if str(kaynak).startswith(("http://", "https://")):
+        if not anahtar:
+            raise SystemExit("API anahtari gerekli: --anahtar kp_... ya da "
+                             "KARIYER_API_ANAHTARI ortam degiskeni.")
+        return pd.read_csv(kaynak, sep=";", encoding="utf-8-sig",
+                           storage_options={"X-API-Key": anahtar})
     return pd.read_csv(kaynak, sep=";", encoding="utf-8-sig")
 
 
@@ -141,9 +155,11 @@ def main(argv=None):
     ayrac.add_argument("--kaynak", default=VARSAYILAN_KAYNAK,
                        help="API CSV adresi veya yerel CSV dosyasi")
     ayrac.add_argument("--cikti", default="rapor", help="CSV'lerin yazilacagi klasor")
+    ayrac.add_argument("--anahtar", default=os.environ.get("KARIYER_API_ANAHTARI"),
+                       help="API anahtari (varsayilan: KARIYER_API_ANAHTARI)")
     secenek = ayrac.parse_args(argv)
 
-    ogrenciler = veriyi_oku(secenek.kaynak)
+    ogrenciler = veriyi_oku(secenek.kaynak, secenek.anahtar)
     if ogrenciler.empty:
         click.echo("Kaynakta ogrenci kaydi yok.")
         return 1

@@ -104,6 +104,18 @@ class User(UserMixin, db.Model):
         "User", remote_side=[id], foreign_keys=[transcript_verified_by_id], uselist=False
     )
 
+    # KVKK
+    #
+    # kvkk_onay_at: Kullanıcı kayıt olurken aydınlatma metnini okuduğunu
+    #   onayladığı an. KVKK md. 10 aydınlatma yükümlülüğünün yerine
+    #   getirildiğinin kanıtıdır. Bu alan eklenmeden önce açılan hesaplarda
+    #   boştur.
+    # son_giris_at: Saklama süresi hesabı buna göre yapılır (bkz.
+    #   "flask saklama-suresi"). Uzun süre giriş yapılmayan hesabın verisi,
+    #   işleme amacı ortadan kalktığı için silinir (KVKK md. 7).
+    kvkk_onay_at = db.Column(db.DateTime)
+    son_giris_at = db.Column(db.DateTime)
+
     # İlişkili kayıtlar (öğrenci CV blokları)
     educations = db.relationship(
         "Education", backref="student", cascade="all, delete-orphan",
@@ -278,3 +290,49 @@ class Project(db.Model):
     description = db.Column(db.Text)
     tech_stack = db.Column(db.String(255))
     link = db.Column(db.String(255))
+
+
+class ApiAnahtari(db.Model):
+    """API'ye erişim için verilen anahtar.
+
+    Anahtarın KENDİSİ veritabanında tutulmaz, yalnızca SHA-256 özeti tutulur.
+    Şifrelerde olduğu gibi: veritabanı dosyası sızsa bile anahtarlar
+    kullanılamaz. Bu yüzden anahtar yalnızca üretildiği an bir kez
+    gösterilir; kaybolursa yenisi üretilir.
+
+    Her anahtarın bir sahibi (ad) olduğu için kimin ne zaman eriştiği
+    görülebilir ve tek bir kullanıcının erişimi diğerlerine dokunmadan
+    iptal edilebilir.
+    """
+    __tablename__ = "api_anahtarlari"
+
+    id = db.Column(db.Integer, primary_key=True)
+    ad = db.Column(db.String(120), nullable=False)          # kimin için: "Hoca - analiz"
+    on_ek = db.Column(db.String(16), nullable=False)        # listede tanımak için: "kp_Ab12Cd"
+    ozet = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    olusturan_id = db.Column(db.Integer, db.ForeignKey("user.id"))
+    olusturma_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    son_kullanim_at = db.Column(db.DateTime)
+    kullanim_sayisi = db.Column(db.Integer, default=0, nullable=False)
+    iptal_at = db.Column(db.DateTime)
+
+    # Her anahtarin bir son kullanma tarihi vardir; suresiz anahtar yoktur.
+    # Unutulan ya da sahibi degisen bir anahtar kendiliginden kapanir.
+    son_gecerlilik_at = db.Column(db.DateTime, nullable=False)
+
+    olusturan = db.relationship("User", foreign_keys=[olusturan_id])
+
+    @property
+    def suresi_doldu(self):
+        return datetime.utcnow() >= self.son_gecerlilik_at
+
+    @property
+    def aktif(self):
+        return self.iptal_at is None and not self.suresi_doldu
+
+    @property
+    def durum(self):
+        """'aktif' | 'iptal' | 'suresi_doldu' -- sablonda kullanilir."""
+        if self.iptal_at is not None:
+            return "iptal"
+        return "suresi_doldu" if self.suresi_doldu else "aktif"

@@ -33,6 +33,15 @@
     <input class="input input-lg" type="password" id="password2" name="password2"
            required minlength="6" autocomplete="new-password">
     <span class="field-hint">Doğru yazdığınızdan emin olmak için aynısını tekrar girin.</span>
+  <div class="field">
+    {# KVKK md. 10: veri toplanmadan once ilgili kisi aydinlatilir. Kutu
+       sunucu tarafinda da denetlenir (kvkk_onaylandi_mi). #}
+    <label class="check">
+      <input type="checkbox" name="kvkk_onay" value="evet" required
+             {{ 'checked' if girilen and girilen.get('kvkk_onay') == 'evet' }}>
+      <span><a class="link-accent" href="{{ url_for('kvkk') }}" target="_blank" rel="noopener">Aydınlatma metnini</a>
+      okudum; kişisel verilerimin bu metinde belirtilen amaçla işlenmesini anladım.</span>
+    </label>
   </div>
 {% endblock %}
 

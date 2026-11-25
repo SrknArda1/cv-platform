@@ -1,0 +1,164 @@
+{% from "cv_templates/_makrolar.html" import donem, icerik_var %}<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>{{ student.full_name or 'CV' }} — CV</title>
+<style>
+  /* ======================================================================
+     ŞABLON 1 — SADE
+     Tek sütun, ortalanmış ad, geniş satır aralığı, ince ayırıcı çizgiler.
+     Tablo yok: tüm sayfa düz bloklardan oluşur.
+
+     xhtml2pdf notları (tüm şablonlar için geçerli):
+       • flex/grid/değişken YOK -> çok sütunlu düzen <table> ile kurulur
+       • Türkçe harfler için fontlar app.py'de pdfmetrics ile KAYITLI
+         ('DejaVuSans', 'DejaVuSerif'). @font-face kullanılmaz: xhtml2pdf
+         0.2.16 font dosyasını geçici dosyaya kopyalıyor ve Windows'ta
+         "TTFError: Can't open file" ile çöküyor.
+       • Blok öğelere kendiliğinden verdiği kenar boşluğu sıfırlanır.
+     ====================================================================== */
+  @page { size: A4; margin: 1.2cm; }
+
+  body {
+    font-family: 'DejaVuSans', Arial, sans-serif;
+    font-size: 9.5pt;
+    line-height: 1.7;
+    color: #333333;
+  }
+  div, p { margin: 0; padding: 0; }
+
+  .isim {
+    font-size: 25pt;
+    line-height: 1.25;
+    text-align: center;
+    color: #111111;
+    padding-top: 14px;
+  }
+  .bolum-adi-ust {
+    font-size: 11pt;
+    text-align: center;
+    color: #666666;
+    padding-top: 4px;
+  }
+  .iletisim {
+    font-size: 8.5pt;
+    text-align: center;
+    color: #777777;
+    padding-top: 6px;
+  }
+
+  /* ÇİZGİ KURALI (xhtml2pdf): kenarlık yalnızca "yaprak" bloğa — içinde başka
+     blok olmayan, düz metinli bir <div>'e — verilir. İçinde başka bloklar olan
+     bir <div>'e kenarlık vermek her iç satırın altına/üstüne ayrı çizgi çeker;
+     boş bir <div>'in kenarlığı ise hiç çizilmez. Bağımsız çizgi için <hr>.
+     BOŞLUK KURALI: kapsayıcı <div>'lerin dikey padding'i yok sayılır; dikey
+     boşluk yaprak bloğun margin'iyle verilir.
+     -pdf-keep-with-next: bölüm başlığı sayfa sonunda yalnız kalmasın. */
+  .baslik {
+    font-size: 8pt;
+    color: #888888;
+    border-bottom: 0.5px solid #d0d0d0;
+    padding-bottom: 4px;
+    margin-top: 22px;
+    -pdf-keep-with-next: true;
+  }
+
+  .baslik-satiri { font-weight: bold; color: #111111; font-size: 10pt; line-height: 1.5; margin-top: 11px; -pdf-keep-with-next: true; }
+  .alt-satir { color: #666666; font-size: 9pt; line-height: 1.5; }
+  .aciklama { color: #444444; font-size: 9pt; line-height: 1.6; margin-top: 3px; }
+  .meta { color: #888888; font-size: 8pt; line-height: 1.5; }
+  .yazi { color: #444444; font-size: 9.5pt; line-height: 1.75; margin-top: 9px; }
+  .noktalar { color: #444444; font-size: 9.5pt; line-height: 1.8; margin-top: 9px; }
+  .bos { text-align: center; color: #888888; padding-top: 40px; }
+</style>
+</head>
+<body>
+
+  <div class="isim">{{ student.full_name or student.email }}</div>
+  {% if student.department %}<div class="bolum-adi-ust">{{ student.department }}</div>{% endif %}
+  <div class="iletisim">
+    {{ student.email }}{% if student.phone %} &nbsp;·&nbsp; {{ student.phone }}{% endif %}
+  </div>
+  <hr size="1" color="#bdbdbd" />
+
+  {% if not icerik_var(student, yetkinlikler) %}
+    <div class="bos">Henüz bilgi eklenmemiş.</div>
+  {% endif %}
+
+  {% if student.summary %}
+    <div>
+      <div class="baslik">ÖZET</div>
+      <div class="yazi">{{ student.summary|nl2br }}</div>
+    </div>
+  {% endif %}
+
+  {% if student.educations %}
+    <div>
+      <div class="baslik">EĞİTİM</div>
+      {% for edu in student.educations %}
+        <div>
+          <div class="baslik-satiri">{{ edu.school }}{% if edu.degree_type %} · {{ edu.degree_type }}{% endif %}</div>
+          {% if edu.department %}<div class="alt-satir">{{ edu.department }}</div>{% endif %}
+          {% set d = donem(edu.start_year, edu.end_year) %}
+          {% if d or edu.gpa %}
+            <div class="meta">{{ d }}{% if d and edu.gpa %} &nbsp;·&nbsp; {% endif %}{% if edu.gpa %}Ortalama {{ edu.gpa }}{% endif %}</div>
+          {% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if student.experiences %}
+    <div>
+      <div class="baslik">DENEYİM</div>
+      {% for exp in student.experiences %}
+        <div>
+          <div class="baslik-satiri">{{ exp.position or exp.company }}</div>
+          {% if exp.position %}<div class="alt-satir">{{ exp.company }}</div>{% endif %}
+          {% set d = donem(exp.start_date, exp.end_date) %}
+          {% if d %}<div class="meta">{{ d }}</div>{% endif %}
+          {% if exp.description %}<div class="aciklama">{{ exp.description|nl2br }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if student.projects %}
+    <div>
+      <div class="baslik">PROJELER</div>
+      {% for proj in student.projects %}
+        <div>
+          <div class="baslik-satiri">{{ proj.title }}</div>
+          {% if proj.tech_stack %}<div class="alt-satir">{{ proj.tech_stack }}</div>{% endif %}
+          {% if proj.description %}<div class="aciklama">{{ proj.description|nl2br }}</div>{% endif %}
+          {% if proj.link %}<div class="meta">{{ proj.link|kisa_url }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if student.certificates %}
+    <div>
+      <div class="baslik">SERTİFİKALAR</div>
+      {% for cert in student.certificates %}
+        <div>
+          <div class="baslik-satiri">{{ cert.name }}</div>
+          {% if cert.institution or cert.date %}
+            <div class="alt-satir">{{ cert.institution or '' }}{% if cert.institution and cert.date %} · {% endif %}{{ cert.date or '' }}</div>
+          {% endif %}
+          {% if cert.credential_id %}<div class="meta">Belge no {{ cert.credential_id }}</div>{% endif %}
+          {% if cert.credential_url %}<div class="meta">{{ cert.credential_url|kisa_url }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if yetkinlikler %}
+    <div>
+      <div class="baslik">YETKİNLİKLER</div>
+      <div class="noktalar">{{ yetkinlikler|join('  ·  ') }}</div>
+    </div>
+  {% endif %}
+
+</body>
+</html>

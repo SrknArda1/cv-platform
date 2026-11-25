@@ -26,6 +26,7 @@ def test_kurum_basvurusundan_ogrenci_cevabina_tam_akis(uygulama, veri):
     yanit = kurum.post("/company/register", data={
         "email": KURUM_EPOSTA, "password": KURUM_SIFRE, "password2": KURUM_SIFRE,
         "company_name": "Yeni Kurum A.S.", "contact_person": "Insan Kaynaklari",
+        "kvkk_onay": "evet",
     })
     assert yanit.status_code == 302
     with uygulama.app_context():
@@ -92,7 +93,7 @@ def test_reddedilen_kurum_akisa_giremez(uygulama, veri):
     kurum = uygulama.test_client()
     kurum.post("/company/register", data={
         "email": KURUM_EPOSTA, "password": KURUM_SIFRE, "password2": KURUM_SIFRE,
-        "company_name": "Supheli Ltd.", "contact_person": "X",
+        "company_name": "Supheli Ltd.", "contact_person": "X", "kvkk_onay": "evet",
     })
     with uygulama.app_context():
         kurum_id = User.query.filter_by(email=KURUM_EPOSTA).one().id

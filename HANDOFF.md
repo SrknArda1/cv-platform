@@ -91,8 +91,19 @@ verildi ve hoca "ne ile başladıysanız onunla devam edin" dedi. Kavram
 eşlemesi README ve [rehber belgede](https://claude.ai/artifact/N9ZiF4WSusseXx1WgSTAoB)
 yazılı. Ayrıca PythonAnywhere PHP çalıştırmaz.
 
-**API anahtarı ortam değişkeninde.** `API_ANAHTARI` WSGI dosyasında tanımlı.
-Tanımsızsa `/api/v1/ozet/detay` **503** döner — sessizce korumasız kalmaz.
+**API veri anahtarsız paylaşılmaz.** Öğretim elemanının "veriyi neden herkese
+açıyorsun" geri bildirimi üzerine: kök adres dışındaki tüm uç noktalar
+`X-API-Key` ister. Anahtarlar yönetici panelinden kişi başına üretilir,
+veritabanında yalnızca SHA-256 özeti tutulur, tek tek iptal edilebilir
+(`ApiAnahtari`, `api.py` `anahtar_denetimi`). Eski `API_ANAHTARI` ortam
+değişkeni kaldırıldı.
+
+**KVKK.** Kayıtta zorunlu aydınlatma onayı (`kvkk_onay_at`), öğrencinin kendi
+hesabını silmesi (`/student/hesap-sil`), saklama süresi komutu
+(`flask saklama-suresi`, varsayılan 24 ay, `--uygula` verilmedikçe silmez).
+`/kvkk` sayfası KVKK md. 4, 7, 10, 11, 13'e göre yazıldı; veri sorumlusu ve
+hukuki sebep **kurumca doldurulacak** olarak bırakıldı — okulun kendi yönergesi
+internette bulunamadı.
 
 ---
 

@@ -197,10 +197,11 @@ def test_kayit_tahmini_tarih_yoksa_bos_doner():
     assert tablo.empty and ozet == {}
 
 
-def test_rapor_api_csvsini_okuyup_dosya_yazar(istemci, veri, tmp_path):
+def test_rapor_api_csvsini_okuyup_dosya_yazar(istemci, veri, api_anahtari, tmp_path):
     """Uctan uca: gercek API ciktisi -> pandas -> CSV dosyalari."""
     csv_dosyasi = tmp_path / "ogrenciler.csv"
-    csv_dosyasi.write_bytes(istemci.get("/api/v1/ogrenciler?format=csv").data)
+    csv_dosyasi.write_bytes(istemci.get("/api/v1/ogrenciler?format=csv",
+                                        headers={"X-API-Key": api_anahtari}).data)
 
     assert rapor.main(["--kaynak", str(csv_dosyasi), "--cikti", str(tmp_path)]) == 0
 
@@ -220,7 +221,8 @@ def test_genel_bakis_grafigi_api_adresini_ve_kutuphaneyi_yukler(istemci, veri):
     assert 'data-kaynak="/api/v1/yetkinlikler"' in html
     assert "vendor/chart.umd.min.js" in html
     assert "admin_charts.js" in html
-    # Grafigin fetch ile cektigi uc nokta girissiz ve anahtarsiz JSON donmeli
+    # Grafik ayni siteden, yoneticinin oturumuyla ceker: tarayiciya anahtar
+    # gomulmez, yine de JSON doner
     yanit = istemci.get("/api/v1/yetkinlikler")
     assert yanit.status_code == 200 and yanit.is_json
 

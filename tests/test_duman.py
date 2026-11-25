@@ -7,7 +7,7 @@ import pytest
 
 from conftest import oturum_ac
 
-ACIK_SAYFALAR = ["/", "/kvkk", "/api", "/student/login", "/company/login",
+ACIK_SAYFALAR = ["/", "/kvkk", "/student/login", "/company/login",
                  "/admin/giris", "/student/register", "/company/register"]
 OGRENCI_SAYFALARI = ["/student/dashboard", "/student/cv", "/student/preview",
                      "/mesajlar"]
@@ -90,11 +90,13 @@ def test_api_belge_sayfasi_html_kaliyor(istemci, veri):
 
 @pytest.mark.parametrize("alanlar,beklenen_mesaj", [
     ({"full_name": "T", "email": "bozuk@gmail", "password": "abc123",
-      "password2": "abc123"}, "Geçerli bir e-posta"),
+      "password2": "abc123", "kvkk_onay": "evet"}, "Geçerli bir e-posta"),
     ({"full_name": "T", "email": "t@ornek.com", "password": "abc123",
-      "password2": "farkli"}, "eşleşmiyor"),
+      "password2": "farkli", "kvkk_onay": "evet"}, "eşleşmiyor"),
     ({"full_name": "T", "email": "t@ornek.com", "password": "abc",
-      "password2": "abc"}, "en az 6"),
+      "password2": "abc", "kvkk_onay": "evet"}, "en az 6"),
+    ({"full_name": "T", "email": "t@ornek.com", "password": "abc123",
+      "password2": "abc123"}, "aydınlatma metnini"),
 ])
 def test_hatali_kayit_reddediliyor(istemci, veri, alanlar, beklenen_mesaj):
     cevap = istemci.post("/student/register", data=alanlar)

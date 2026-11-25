@@ -348,3 +348,31 @@ function initUnsavedGuard() {
     e.returnValue = "";
   });
 }
+
+/* API anahtarini kopyala.
+   Basilinca panoya yazar, dugme tike doner; kisa bir sure sonra anahtar
+   kutusu ekrandan kaldirilir (sunucu zaten bir daha gostermez). Panoya
+   yazma basarisiz olursa kutu KALDIRILMAZ, anahtar elle secilebilir. */
+document.querySelectorAll("[data-kopyala]").forEach((dugme) => {
+  dugme.addEventListener("click", async () => {
+    const hedef = document.querySelector(dugme.getAttribute("data-kopyala"));
+    if (!hedef) return;
+    try {
+      await navigator.clipboard.writeText(hedef.textContent.trim());
+    } catch (hata) {
+      dugme.querySelector(".key-copy-text").textContent = "Kopyalanamadı — elle seçin";
+      return;
+    }
+    dugme.classList.add("is-done");
+    dugme.querySelector(".key-copy-icon").textContent = "✓";
+    dugme.querySelector(".key-copy-text").textContent = "Kopyalandı";
+    dugme.disabled = true;
+    const kutu = dugme.closest("[data-yeni-anahtar]");
+    if (kutu) {
+      setTimeout(() => {
+        kutu.classList.add("is-leaving");
+        setTimeout(() => kutu.remove(), 400);
+      }, 1500);
+    }
+  });
+});

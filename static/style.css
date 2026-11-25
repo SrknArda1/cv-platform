@@ -2010,3 +2010,25 @@ a.state-yes:hover { text-decoration: underline; text-underline-offset: 2px; }
 .live-meter { display: flex; align-items: center; gap: var(--s-3); margin-top: var(--s-3); }
 .live-meter .meter-track { width: 180px; }
 .live-meter-text { font-size: var(--t-sm); color: var(--ink-2); }
+
+/* API anahtari kutusu: anahtar solda, kopyala dugmesi en sagda */
+.key-box {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--paper);
+}
+.key-value {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 0.875rem;
+}
+.key-copy { flex: none; display: inline-flex; align-items: center; gap: 6px; }
+.key-copy.is-done { color: #2e7d4f; border-color: #2e7d4f; }
+[data-yeni-anahtar] { transition: opacity .35s ease; }
+[data-yeni-anahtar].is-leaving { opacity: 0; }

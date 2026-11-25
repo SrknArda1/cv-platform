@@ -166,6 +166,9 @@
       <button class="tab" type="button" role="tab" aria-selected="false" id="tab-deneyim" aria-controls="panel-deneyim" data-tab-target="deneyim">Deneyim</button>
       <button class="tab" type="button" role="tab" aria-selected="false" id="tab-sertifika" aria-controls="panel-sertifika" data-tab-target="sertifika">Sertifikalar</button>
       <button class="tab" type="button" role="tab" aria-selected="false" id="tab-proje" aria-controls="panel-proje" data-tab-target="proje">Projeler</button>
+      {# Sekme DEĞİL: data-tab-target / role="tab" yok, main.js'in sekme mantığına karışmaz.
+         Aynı .tab sınıfı olduğu için font, boyut, hiza ve renk diğer sekmelerle birebir aynı. #}
+      <button class="tab" type="button" id="cv-modal-ac" aria-haspopup="dialog" aria-controls="cv-modal" aria-expanded="false">CV Şablonları</button>
     </div>
 
     {# ---------- Genel bilgiler ---------- #}
@@ -279,4 +282,418 @@
     </div>
   </form>
 </article>
+
+{# =====================================================================
+   CV ŞABLONLARI — vitrin modalı
+   <form>'un DIŞINDA durur: modaldaki "PDF İndir" düğmeleri form göndermez,
+   düz GET bağlantısıdır. Önizlemeler resim DEĞİL; saf HTML/CSS iskelet
+   (wireframe): <img> yok, dış bağlantı yok, kırılacak dosya yok.
+   Önizlemeler şablonların gerçek sayfa düzenini (PDF'teki yerleşim)
+   küçültülmüş çubuklarla gösterir. Şablon numaraları app.py'deki
+   CV_SABLONLARI ile aynıdır.
+   ===================================================================== #}
+
+<style>
+  /* ---- Modal iskeleti ---- */
+  .cvm {
+    position: fixed; inset: 0; z-index: 1000;
+    display: flex; align-items: center; justify-content: center;
+    padding: var(--s-5);
+    background: rgba(26, 25, 23, 0.62);
+  }
+  .cvm[hidden] { display: none; }
+  .cvm-panel {
+    width: min(1040px, 100%);
+    max-height: calc(100vh - 48px);
+    overflow-y: auto;
+    background: var(--surface);
+    border: 1px solid var(--rule-2);
+    border-radius: var(--r-2);
+    box-shadow: 0 24px 60px -20px rgba(26, 25, 23, 0.55);
+  }
+  .cvm-head {
+    position: sticky; top: 0; z-index: 2;
+    display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-4);
+    padding: var(--s-5) var(--s-5) var(--s-4);
+    background: var(--surface);
+    border-bottom: 1px solid var(--rule);
+  }
+  .cvm-title { margin: 0; font-size: var(--t-lg); font-weight: 600; color: var(--ink); }
+  .cvm-sub { margin: var(--s-1) 0 0; font-size: var(--t-sm); color: var(--ink-3); }
+  .cvm-close {
+    flex: none; width: 32px; height: 32px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: none; border: 1px solid transparent; border-radius: var(--r-2);
+    color: var(--ink-3); cursor: pointer;
+  }
+  .cvm-close:hover { background: var(--surface-3); color: var(--ink); }
+  .cvm-close:focus-visible, .cvm-card .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .cvm-notice {
+    margin: var(--s-4) var(--s-5) 0; padding: var(--s-2) var(--s-3);
+    font-size: var(--t-sm); border-radius: var(--r-2);
+  }
+  .cvm-notice[hidden] { display: none; }
+  .cvm-notice.is-warn { background: var(--warn-soft); color: var(--warn); }
+  .cvm-notice.is-error { background: var(--danger-soft); color: var(--danger); }
+
+  /* 3 x 2 ızgara */
+  .cvm-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--s-4); padding: var(--s-5);
+  }
+  .cvm-card {
+    display: flex; flex-direction: column;
+    background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-2);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .cvm-card:hover, .cvm-card:focus-within { border-color: var(--accent); box-shadow: var(--shadow); }
+  .cvm-prev {
+    display: flex; justify-content: center;
+    padding: var(--s-4) var(--s-3);
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--rule);
+  }
+  .cvm-meta { padding: var(--s-3) var(--s-4) var(--s-2); flex: 1; }
+  .cvm-name { margin: 0; font-size: var(--t-md); font-weight: 600; color: var(--ink); }
+  .cvm-name span { color: var(--ink-3); font-weight: 400; margin-right: var(--s-1); }
+  .cvm-desc { margin: var(--s-1) 0 0; font-size: var(--t-sm); color: var(--ink-2); line-height: 1.45; }
+  .cvm-card .btn { margin: 0 var(--s-4) var(--s-4); width: auto; }
+  .cvm-card .btn[aria-busy="true"] { opacity: .7; pointer-events: none; }
+
+  @media (max-width: 900px) { .cvm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 560px) {
+    .cvm { padding: var(--s-2); }
+    .cvm-panel { max-height: calc(100vh - 16px); }
+    .cvm-grid { grid-template-columns: minmax(0, 1fr); padding: var(--s-4); }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .cvm:not([hidden]) .cvm-panel { animation: cvm-in .16s ease-out; }
+    @keyframes cvm-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  }
+  @media print { .cvm { display: none !important; } }
+
+  /* ---- Wireframe önizlemeler (A4 oranı: 190 x 269 px) ----
+     Bu bloktaki renkler PDF şablonlarındaki renklerle aynıdır; böylece
+     kart, indirilecek dosyanın gerçek görünümünü anlatır. */
+  .wf {
+    position: relative; width: 190px; height: 269px; flex: none; overflow: hidden;
+    background: #fff; text-align: left;
+    box-shadow: 0 0 0 1px var(--rule-2), 0 6px 14px -8px rgba(26, 25, 23, 0.4);
+  }
+  .wf i { display: block; height: 3px; margin-bottom: 4px; background: #d3d7dc; }
+  .wf .d  { background: #2b2f3a; }
+  .wf .m  { background: #9aa1ab; }
+  .wf .l  { height: 5px; }
+  .wf .xl { height: 9px; margin-bottom: 5px; }
+  .wf .c  { margin-left: auto; margin-right: auto; }
+  .wf .r  { margin-left: auto; }
+  .wf .w20 { width: 20%; } .wf .w30 { width: 30%; } .wf .w40 { width: 40%; }
+  .wf .w50 { width: 50%; } .wf .w60 { width: 60%; } .wf .w70 { width: 70%; }
+  .wf .w80 { width: 80%; } .wf .w90 { width: 90%; } .wf .w100 { width: 100%; }
+  .wf .pad { padding: 16px 14px; }
+  .wf .hr  { height: 1px; margin: 7px 0; background: #cfd4da; }
+  .wf .gap { height: 8px; }
+
+  /* 1 · Sade: tek sütun, ortalanmış ad, ince çizgiler */
+  .wf1 .hr { background: #c4c8ce; }
+
+  /* 2 · Modern: koyu sol sütun + beyaz sağ sütun */
+  .wf2 { display: flex; }
+  .wf2 .side { width: 33%; padding: 14px 8px; background: #1f2a44; }
+  .wf2 .side i { background: #5b6a92; }
+  .wf2 .side .wh { background: #f2f4fa; }
+  .wf2 .side .ac { background: #9fb4e6; margin-top: 9px; }
+  .wf2 .circ { display: block; width: 40px; height: 40px; margin: 0 auto 12px; border-radius: 50%; background: #dfe5f0; box-shadow: 0 0 0 2px #fff; }
+  .wf2 .main { flex: 1; padding: 14px 10px 14px 10px; }
+  .wf2 .main .nv { background: #1f2a44; }
+  .wf2 .main .ln { height: 2px; margin: 2px 0 7px; background: #3b82c4; }
+  .wf2 .main .bl { background: #3b82c4; height: 2px; width: 24%; }
+
+  /* 3 · Profesyonel: üstte kurumsal başlık bloğu, kalın çizgili başlıklar, sağa yaslı tarih */
+  .wf3 .top { display: flex; justify-content: space-between; align-items: center; padding: 14px 12px; background: #17365d; }
+  .wf3 .top i { background: #e4ebf5; }
+  .wf3 .top .xl { background: #fff; }
+  .wf3 .top div { flex: 1; }
+  .wf3 .ph { display: block; width: 24px; height: 32px; margin-left: 8px; background: #8fa7c9; }
+  .wf3 .body { padding: 10px 12px; }
+  .wf3 .nv { background: #17365d; }
+  .wf3 .rule { height: 2px; margin: 1px 0 6px; background: #17365d; }
+  .wf3 .ent { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+  .wf3 .ent div { flex: 1; }
+  .wf3 .ent > i { width: 24%; margin-top: 1px; background: #17365d; }
+
+  /* 4 · Akademik: serif, siyah-beyaz, dergi tablosu */
+  .wf4 i { background: #555; }
+  .wf4 .k { background: #000; }
+  .wf4 .dbl { height: 4px; margin: 6px 0 8px; border-top: 2px solid #000; border-bottom: 1px solid #000; }
+  .wf4 .tbl { margin: 3px 0 9px; border-top: 2px solid #000; border-bottom: 2px solid #000; }
+  .wf4 .tr { display: flex; gap: 5px; padding: 3px 0 0; }
+  .wf4 .tr i { flex: 1; margin-bottom: 3px; background: #777; }
+  .wf4 .tr .f2 { flex: 2; }
+  .wf4 .tr.th { border-bottom: 1px solid #000; padding-top: 2px; }
+  .wf4 .tr.th i { background: #000; }
+
+  /* 5 · Yaratıcı: renkli banner + rozetler + çubuklu kartlar */
+  .wf5 .ban { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 12px; background: #0f5c63; }
+  .wf5 .ban div { flex: 1; }
+  .wf5 .ban i { background: #bfe3e6; }
+  .wf5 .ban .xl { background: #fff; }
+  .wf5 .circ { display: block; width: 34px; height: 34px; margin-left: 8px; border-radius: 50%; background: #cfe8ea; box-shadow: 0 0 0 2px #fff; }
+  .wf5 .strip { height: 10px; background: #0a474d; }
+  .wf5 .body { padding: 10px 12px; }
+  .wf5 .sh { margin: 7px 0 6px; padding-left: 5px; border-left: 3px solid #e08a3c; }
+  .wf5 .sh i { margin: 0; background: #0f5c63; height: 4px; }
+  .wf5 .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+  .wf5 .badges b { width: calc(25% - 3px); height: 9px; background: #e3f1f2; border: 1px solid #0f5c63; box-sizing: border-box; }
+  .wf5 .card { margin-bottom: 6px; padding-left: 6px; border-left: 3px solid #0f5c63; }
+  .wf5 .card .o { background: #e08a3c; width: 24%; }
+
+  /* 6 · Klasik: solda etiket/tarih, sağda ayrıntı; vesikalık */
+  .wf6 .hd { display: flex; justify-content: space-between; }
+  .wf6 .hd div { flex: 1; }
+  .wf6 .ph { display: block; width: 24px; height: 32px; margin-left: 8px; background: #a9b9cc; }
+  .wf6 .red { background: #7a1f2b; }
+  .wf6 .hr2 { height: 2px; margin: 8px 0 4px; background: #1a1a1a; }
+  .wf6 .row { display: flex; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid #9a9a9a; }
+  .wf6 .lab { width: 26%; }
+  .wf6 .det { flex: 1; }
+</style>
+
+{% macro sablon_karti(no, ad, aciklama) %}
+  <article class="cvm-card">
+    <div class="cvm-prev" aria-hidden="true">{{ caller() }}</div>
+    <div class="cvm-meta">
+      <h3 class="cvm-name"><span>{{ no }}.</span>{{ ad }}</h3>
+      <p class="cvm-desc">{{ aciklama }}</p>
+    </div>
+    <a class="btn btn-primary btn-sm" href="{{ url_for('download_template', template_id=no) }}"
+       data-cvm-indir aria-label="{{ ad }} şablonuyla CV'yi PDF olarak indir">PDF İndir</a>
+  </article>
+{% endmacro %}
+
+<div class="cvm" id="cv-modal" role="dialog" aria-modal="true" aria-labelledby="cvm-baslik" hidden>
+  <div class="cvm-panel">
+    <header class="cvm-head">
+      <div>
+        <h2 class="cvm-title" id="cvm-baslik">CV şablonu seç</h2>
+        <p class="cvm-sub">Kayıtlı bilgilerinle oluşturulur. Bir şablon seç ve PDF olarak indir.</p>
+      </div>
+      <button class="cvm-close" type="button" data-cvm-kapat aria-label="Kapat">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>
+      </button>
+    </header>
+
+    <div class="cvm-notice is-warn" id="cvm-kirli" role="status" hidden>
+      Kaydedilmemiş değişikliklerin var. PDF yalnızca kayıtlı bilgilerinle oluşturulur; son düzenlemelerin görünmesi için önce <strong>Kaydet</strong>'e bas.
+    </div>
+    <div class="cvm-notice is-error" id="cvm-hata" role="alert" hidden></div>
+
+    <div class="cvm-grid">
+
+      {% call sablon_karti(1, 'Sade', 'Tek sütun, ortalanmış büyük ad, ince çizgilerle ayrılmış minimalist düzen.') %}
+        <div class="wf wf1"><div class="pad">
+          <i class="xl d w50 c"></i><i class="m w40 c"></i><i class="w60 c"></i>
+          <div class="hr"></div>
+          <i class="m w20"></i><div class="hr"></div><i class="d w50"></i><i class="w80"></i><i class="w30"></i>
+          <div class="gap"></div>
+          <i class="m w20"></i><div class="hr"></div><i class="d w60"></i><i class="w90"></i><i class="w40"></i>
+          <div class="gap"></div>
+          <i class="m w20"></i><div class="hr"></div><i class="d w40"></i><i class="w70"></i><i class="w50"></i>
+        </div></div>
+      {% endcall %}
+
+      {% call sablon_karti(2, 'Modern', 'Koyu yan sütunda fotoğraf, iletişim ve yetkinlikler; sağda içerik.') %}
+        <div class="wf wf2">
+          <div class="side">
+            <b class="circ"></b>
+            <i class="ac w50"></i><i class="wh w90"></i><i class="wh w70"></i>
+            <i class="ac w60"></i><i class="wh w50"></i><i class="wh w60"></i><i class="wh w40"></i><i class="wh w50"></i>
+          </div>
+          <div class="main">
+            <i class="xl nv w80"></i><i class="m w50"></i><div class="gap"></div>
+            <i class="bl"></i><div class="ln"></div><i class="w90"></i><i class="w70"></i><div class="gap"></div>
+            <i class="bl"></i><div class="ln"></div><i class="d w60"></i><i class="w90"></i><i class="w80"></i><i class="d w50"></i><i class="w70"></i>
+          </div>
+        </div>
+      {% endcall %}
+
+      {% call sablon_karti(3, 'Profesyonel', 'Kurumsal başlık bloğu, kalın bölüm çizgileri ve sağa yaslı tarihler.') %}
+        <div class="wf wf3">
+          <div class="top"><div><i class="xl w70"></i><i class="w50"></i><i class="w60"></i></div><b class="ph"></b></div>
+          <div class="body">
+            <i class="nv l w40"></i><div class="rule"></div>
+            <div class="ent"><div><i class="d w60"></i><i class="w90"></i><i class="w80"></i></div><i></i></div>
+            <div class="ent"><div><i class="d w50"></i><i class="w80"></i></div><i></i></div>
+            <div class="gap"></div>
+            <i class="nv l w30"></i><div class="rule"></div>
+            <div class="ent"><div><i class="d w60"></i><i class="w70"></i></div><i></i></div>
+            <div class="ent"><div><i class="d w50"></i><i class="w60"></i></div><i></i></div>
+          </div>
+        </div>
+      {% endcall %}
+
+      {% call sablon_karti(4, 'Akademik', 'Serif yazı, siyah-beyaz; hizalı tablolarla resmi akademik düzen.') %}
+        <div class="wf wf4"><div class="pad">
+          <i class="xl k w60 c"></i><i class="w50 c"></i>
+          <div class="dbl"></div>
+          <i class="k w20 l"></i>
+          <div class="tbl">
+            <div class="tr th"><i></i><i class="f2"></i><i></i></div>
+            <div class="tr"><i></i><i class="f2"></i><i></i></div>
+            <div class="tr"><i></i><i class="f2"></i><i></i></div>
+          </div>
+          <i class="k w30 l"></i>
+          <div class="tbl">
+            <div class="tr th"><i></i><i></i><i class="f2"></i></div>
+            <div class="tr"><i></i><i></i><i class="f2"></i></div>
+            <div class="tr"><i></i><i></i><i class="f2"></i></div>
+            <div class="tr"><i></i><i></i><i class="f2"></i></div>
+          </div>
+        </div></div>
+      {% endcall %}
+
+      {% call sablon_karti(5, 'Yaratıcı', 'Canlı renkli banner, yan yana yetkinlik rozetleri, çubuklu kartlar.') %}
+        <div class="wf wf5">
+          <div class="ban"><div><i class="xl w60"></i><i class="w40"></i><i class="w90"></i><i class="w70"></i></div><b class="circ"></b></div>
+          <div class="strip"></div>
+          <div class="body">
+            <div class="sh"><i class="w50"></i></div>
+            <div class="badges"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+            <div class="sh"><i class="w40"></i></div>
+            <div class="card"><i class="o"></i><i class="d w60"></i><i class="w80"></i></div>
+            <div class="card"><i class="o"></i><i class="d w50"></i><i class="w70"></i></div>
+            <div class="sh"><i class="w40"></i></div>
+            <div class="card"><i class="o"></i><i class="d w60"></i><i class="w90"></i></div>
+          </div>
+        </div>
+      {% endcall %}
+
+      {% call sablon_karti(6, 'Klasik', 'Geleneksel düzen: solda tarih ve kategori etiketleri, sağda ayrıntılar.') %}
+        <div class="wf wf6"><div class="pad">
+          <div class="hd"><div><i class="xl d w80"></i><i class="red w50"></i><i class="w70"></i><i class="w60"></i></div><b class="ph"></b></div>
+          <div class="hr2"></div>
+          <div class="row"><div class="lab"><i class="red w90"></i></div><div class="det"><i class="w90"></i><i class="w80"></i><i class="w40"></i></div></div>
+          <div class="row"><div class="lab"><i class="red w80"></i><i class="m w60"></i></div><div class="det"><i class="d w60"></i><i class="w70"></i></div></div>
+          <div class="row"><div class="lab"><i class="m w60"></i></div><div class="det"><i class="d w50"></i><i class="w80"></i></div></div>
+          <div class="row"><div class="lab"><i class="red w90"></i><i class="m w60"></i></div><div class="det"><i class="d w60"></i><i class="w90"></i><i class="w50"></i></div></div>
+        </div></div>
+      {% endcall %}
+
+    </div>
+  </div>
+</div>
 {% endblock %}
+
+{% block scripts %}
+<script>
+/* CV şablonları modalı.
+   main.js zaten yüklü; ona dokunmuyoruz. "CV Şablonları" düğmesi
+   data-tab-target taşımadığı için main.js sekme mantığına karışmaz. */
+(function () {
+  "use strict";
+
+  var modal = document.getElementById("cv-modal");
+  var acDugme = document.getElementById("cv-modal-ac");
+  if (!modal || !acDugme) return;
+
+  var kirliUyari = document.getElementById("cvm-kirli");
+  var hataKutusu = document.getElementById("cvm-hata");
+  var kapatDugme = modal.querySelector("[data-cvm-kapat]");
+  var oncekiOdak = null;
+
+  function hataGoster(mesaj) {
+    hataKutusu.textContent = mesaj || "";
+    hataKutusu.hidden = !mesaj;
+  }
+
+  function ac() {
+    oncekiOdak = document.activeElement;
+    hataGoster("");
+    // main.js'teki formDirty üst düzey `let`: başka bir klasik betikten adıyla okunabilir.
+    kirliUyari.hidden = !(typeof formDirty !== "undefined" && formDirty);
+    modal.hidden = false;
+    document.body.style.overflow = "hidden";
+    acDugme.setAttribute("aria-expanded", "true");
+    kapatDugme.focus();
+  }
+
+  function kapat() {
+    modal.hidden = true;
+    document.body.style.overflow = "";
+    acDugme.setAttribute("aria-expanded", "false");
+    if (oncekiOdak && oncekiOdak.focus) oncekiOdak.focus();
+  }
+
+  acDugme.addEventListener("click", ac);
+  kapatDugme.addEventListener("click", kapat);
+
+  // Karartılmış alana (panelin dışına) tıklayınca kapan
+  modal.addEventListener("mousedown", function (e) {
+    if (e.target === modal) kapat();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (modal.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); kapat(); return; }
+    if (e.key !== "Tab") return;
+    // Odak modalın dışına kaçmasın
+    var odaklanabilir = modal.querySelectorAll("a[href], button:not([disabled])");
+    if (!odaklanabilir.length) return;
+    var ilk = odaklanabilir[0], son = odaklanabilir[odaklanabilir.length - 1];
+    if (e.shiftKey && document.activeElement === ilk) { e.preventDefault(); son.focus(); }
+    else if (!e.shiftKey && document.activeElement === son) { e.preventDefault(); ilk.focus(); }
+  });
+
+  /* ---- İndirme ----
+     Düz <a href> da çalışır (JS kapalıysa yedek). JS varsa dosyayı fetch ile
+     alıp kendimiz indiriyoruz; böylece (1) sayfadan ayrılma uyarısı
+     ("kaydedilmemiş değişiklikler") çıkmaz, (2) hata olursa kullanıcı
+     beyaz/hata sayfasına atılmaz, modalda mesaj görür. */
+  function dosyaAdi(baslik) {
+    if (!baslik) return null;
+    var utf = /filename\*=UTF-8''([^;]+)/i.exec(baslik);
+    if (utf) { try { return decodeURIComponent(utf[1]); } catch (e) { /* düz ada düş */ } }
+    var duz = /filename="?([^";]+)"?/i.exec(baslik);
+    return duz ? duz[1] : null;
+  }
+
+  modal.addEventListener("click", function (e) {
+    var dugme = e.target.closest("[data-cvm-indir]");
+    if (!dugme) return;
+    if (!window.fetch || !window.URL || !window.Blob) return;   // yedek: normal bağlantı
+    e.preventDefault();
+    if (dugme.getAttribute("aria-busy") === "true") return;
+
+    var ilkMetin = dugme.textContent;
+    dugme.setAttribute("aria-busy", "true");
+    dugme.textContent = "Hazırlanıyor…";
+    hataGoster("");
+
+    fetch(dugme.href, { credentials: "same-origin" })
+      .then(function (yanit) {
+        var tur = yanit.headers.get("Content-Type") || "";
+        if (yanit.status === 429) throw { mesaj: "Çok fazla istek gönderildi. Bir dakika bekleyip tekrar dene." };
+        if (!yanit.ok || tur.indexOf("application/pdf") === -1) throw { mesaj: "PDF oluşturulamadı. Lütfen tekrar dene." };
+        var ad = dosyaAdi(yanit.headers.get("Content-Disposition")) || "CV.pdf";
+        return yanit.blob().then(function (blob) { return { blob: blob, ad: ad }; });
+      })
+      .then(function (sonuc) {
+        var url = URL.createObjectURL(sonuc.blob);
+        var a = document.createElement("a");
+        a.href = url; a.download = sonuc.ad;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+      })
+      .catch(function (hata) {
+        // Bizim fırlattığımız {mesaj} nesnesi ya da ağ hatası (TypeError)
+        hataGoster(hata && hata.mesaj ? hata.mesaj : "Bağlantı hatası. İnternetini kontrol edip tekrar dene.");
+      })
+      .then(function () {
+        dugme.removeAttribute("aria-busy");
+        dugme.textContent = ilkMetin;
+      });
+  });
+})();
+</script>
+{% endblock %}
+

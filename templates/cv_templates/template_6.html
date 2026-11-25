@@ -1,0 +1,152 @@
+{% from "cv_templates/_makrolar.html" import donem, icerik_var %}<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>{{ student.full_name or 'CV' }} — CV</title>
+<style>
+  /* ======================================================================
+     ŞABLON 6 — KLASİK
+     Geleneksel, yüksek okunaklı özgeçmiş: solda kategori + tarih
+     etiketleri, sağda ayrıntılar; iki kolonlu SATIR düzeni. Sağ üstte
+     vesikalık fotoğraf. Her kayıt ayrı <tr>, böylece uzun CV sayfalar
+     arasında satır sınırından bölünür.
+
+     Kurallar için bkz. template_1.html başındaki notlar.
+     ====================================================================== */
+  @page { size: A4; margin: 1.2cm; }
+
+  body {
+    font-family: 'DejaVuSans', Arial, sans-serif;
+    font-size: 9.5pt;
+    line-height: 1.5;
+    color: #222222;
+  }
+  div, p { margin: 0; padding: 0; }
+  table { width: 100%; }
+
+  /* --- Üst: ad + künye | fotoğraf --- */
+  .ad { font-family: 'DejaVuSerif', serif; font-size: 22pt; font-weight: bold; line-height: 1.2; color: #1a1a1a; }
+  .kunye { font-size: 9pt; color: #333333; margin-top: 2px; }
+  .kunye-etiket { font-weight: bold; color: #7a1f2b; }
+  td.ust-sol { vertical-align: middle; padding: 6px 10px 10px 0; }
+  td.ust-foto { width: 100px; text-align: right; vertical-align: top; padding: 6px 0 10px 0; }
+
+  /* --- Satır düzeni: sol etiket kolonu | sağ ayrıntı kolonu --- */
+  td.sol { width: 25%; vertical-align: top; padding: 7px 10px 0 0; }
+  td.sag { width: 75%; vertical-align: top; padding: 7px 0 0 0; }
+  /* Bölümün ilk satırı: üstte ince çizgi + daha geniş boşluk (td kenarlığı güvenilir). */
+  td.bas-sol { border-top: 0.8px solid #8a8a8a; padding: 11px 10px 0 0; }
+  td.bas-sag { border-top: 0.8px solid #8a8a8a; padding: 11px 0 0 0; }
+
+  .etiket { font-size: 9pt; font-weight: bold; color: #7a1f2b; }
+  .tarih { font-size: 8.5pt; color: #444444; }
+  .k-baslik { font-size: 10pt; font-weight: bold; color: #111111; }
+  .k-alt { font-size: 9pt; color: #333333; }
+  .k-meta { font-size: 8pt; color: #666666; }
+  .k-metin { font-size: 9pt; color: #222222; margin-top: 2px; }
+  .bos { color: #666666; margin-top: 30px; text-align: center; }
+</style>
+</head>
+<body>
+
+  <table cellspacing="0" cellpadding="0">
+    <tr>
+      <td class="ust-sol">
+        <div class="ad">{{ student.full_name or student.email }}</div>
+        {% if student.department %}<div class="kunye"><span class="kunye-etiket">Bölüm:</span> {{ student.department }}</div>{% endif %}
+        <div class="kunye"><span class="kunye-etiket">E-posta:</span> {{ student.email }}</div>
+        {% if student.phone %}<div class="kunye"><span class="kunye-etiket">Telefon:</span> {{ student.phone }}</div>{% endif %}
+      </td>
+      {% if foto_uri %}
+        <td class="ust-foto"><img src="{{ foto_uri }}" width="75" height="100" /></td>
+      {% endif %}
+    </tr>
+  </table>
+  <hr size="2" color="#1a1a1a" />
+
+  {% if not icerik_var(student, yetkinlikler) %}
+    <div class="bos">Henüz bilgi eklenmemiş.</div>
+  {% endif %}
+
+  {# Boş CV'de boş <table> üretmeyelim: xhtml2pdf uyarı basıyor. #}
+  {% if icerik_var(student, yetkinlikler) %}
+  <table cellspacing="0" cellpadding="0">
+
+    {% if student.summary %}
+      <tr>
+        <td class="sol bas-sol"><div class="etiket">ÖZET</div></td>
+        <td class="sag bas-sag"><div class="k-metin" style="font-size: 9.5pt; line-height: 1.55; margin-top: 0;">{{ student.summary|nl2br }}</div></td>
+      </tr>
+    {% endif %}
+
+    {% for edu in student.educations %}
+      <tr>
+        <td class="sol {{ 'bas-sol' if loop.first }}">
+          {% if loop.first %}<div class="etiket">EĞİTİM</div>{% endif %}
+          {% set d = donem(edu.start_year, edu.end_year) %}
+          {% if d %}<div class="tarih">{{ d }}</div>{% endif %}
+        </td>
+        <td class="sag {{ 'bas-sag' if loop.first }}">
+          <div class="k-baslik">{{ edu.school }}</div>
+          {% if edu.degree_type or edu.department %}
+            <div class="k-alt">{{ edu.degree_type or '' }}{% if edu.degree_type and edu.department %} · {% endif %}{{ edu.department or '' }}</div>
+          {% endif %}
+          {% if edu.gpa %}<div class="k-meta">Not ortalaması: {{ edu.gpa }}</div>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+
+    {% for exp in student.experiences %}
+      <tr>
+        <td class="sol {{ 'bas-sol' if loop.first }}">
+          {% if loop.first %}<div class="etiket">DENEYİM</div>{% endif %}
+          {% set d = donem(exp.start_date, exp.end_date) %}
+          {% if d %}<div class="tarih">{{ d }}</div>{% endif %}
+        </td>
+        <td class="sag {{ 'bas-sag' if loop.first }}">
+          <div class="k-baslik">{{ exp.position or exp.company }}</div>
+          {% if exp.position %}<div class="k-alt">{{ exp.company }}</div>{% endif %}
+          {% if exp.description %}<div class="k-metin">{{ exp.description|nl2br }}</div>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+
+    {% for proj in student.projects %}
+      <tr>
+        <td class="sol {{ 'bas-sol' if loop.first }}">{% if loop.first %}<div class="etiket">PROJELER</div>{% else %}&nbsp;{% endif %}</td>
+        <td class="sag {{ 'bas-sag' if loop.first }}">
+          <div class="k-baslik">{{ proj.title }}</div>
+          {% if proj.tech_stack %}<div class="k-alt">{{ proj.tech_stack }}</div>{% endif %}
+          {% if proj.description %}<div class="k-metin">{{ proj.description|nl2br }}</div>{% endif %}
+          {% if proj.link %}<div class="k-meta">{{ proj.link|kisa_url }}</div>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+
+    {% for cert in student.certificates %}
+      <tr>
+        <td class="sol {{ 'bas-sol' if loop.first }}">
+          {% if loop.first %}<div class="etiket">SERTİFİKALAR</div>{% endif %}
+          {% if cert.date %}<div class="tarih">{{ cert.date }}</div>{% endif %}
+        </td>
+        <td class="sag {{ 'bas-sag' if loop.first }}">
+          <div class="k-baslik">{{ cert.name }}</div>
+          {% if cert.institution %}<div class="k-alt">{{ cert.institution }}</div>{% endif %}
+          {% if cert.credential_id %}<div class="k-meta">Belge no: {{ cert.credential_id }}</div>{% endif %}
+          {% if cert.credential_url %}<div class="k-meta">{{ cert.credential_url|kisa_url(62) }}</div>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+
+    {% if yetkinlikler %}
+      <tr>
+        <td class="sol bas-sol"><div class="etiket">YETKİNLİKLER</div></td>
+        <td class="sag bas-sag"><div class="k-metin" style="margin-top: 0;">{{ yetkinlikler|join(' · ') }}</div></td>
+      </tr>
+    {% endif %}
+
+  </table>
+  {% endif %}
+
+</body>
+</html>

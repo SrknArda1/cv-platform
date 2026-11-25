@@ -7,7 +7,6 @@ Uygulama platformdan bağımsız yazıldı. Platforma özel olan yalnızca üç 
 | `SECRET_KEY` | Oturum çerezlerini imzalar. **Zorunlu.** `FLASK_DEBUG=0` iken verilmezse uygulama başlamayı reddeder |
 | `FLASK_DEBUG` | `0` olmalı. Açık kalırsa hata anında tarayıcıda çalışan Python konsolu açılır — yani uzaktan kod çalıştırma açığı |
 | `DATA_DIR` | Veritabanı ve yüklenen dosyaların yazılacağı klasör. **Kalıcı bir diskte olmalı** |
-| `API_ANAHTARI` | `/api/v1/ozet/detay` uç noktasını korur. İsteğe bağlı; verilmezse o uç nokta 503 döner, diğer API adresleri açık çalışır |
 
 Bunlar ayarlandıktan sonra uygulama her yerde aynı çalışır.
 
@@ -79,9 +78,8 @@ os.environ["SECRET_KEY"] = "BURAYA-UZUN-RASTGELE-BIR-DEGER"
 os.environ["FLASK_DEBUG"] = "0"
 os.environ["DATA_DIR"] = "/home/KULLANICIADI/kariyer-veri"
 
-# Korumalı API uç noktası için. Konsolda üretebilirsin:
-#   python -c "import secrets; print(secrets.token_urlsafe(32))"
-os.environ["API_ANAHTARI"] = "BURAYA-UZUN-RASTGELE-BIR-DEGER"
+# API anahtarları artık ortam değişkeninde değil: yönetici panelindeki
+# "API Anahtarları" sayfasından üretilir.
 
 from app import app as application   # noqa: E402
 ```
@@ -127,8 +125,16 @@ cd ~/cv-platform
 git pull
 pip install -r requirements.txt          # yeni paket eklendiyse
 export DATA_DIR=~/kariyer-veri
+flask --app app yedekle                  # şema değişikliğinden ÖNCE yedek
 flask --app app db upgrade               # şema değiştiyse
 ```
+
+> **`e5a7b1c3d9f2` göçü** (API anahtarları ve KVKK alanları) yalnızca ekleme
+> yapar: yeni bir tablo ve `user` tablosuna iki boş kolon. Var olan hiçbir kayıt
+> değişmez. Yine de sıra önemli: `git pull` → `yedekle` → `db upgrade` →
+> **Reload**. Reload göçten önce yapılırsa yeni kolonlar olmadığı için sayfalar
+> hata verir. Eski WSGI dosyasındaki `API_ANAHTARI` satırı artık kullanılmıyor;
+> silinebilir.
 
 Ardından **Web** sekmesinden **Reload**.
 

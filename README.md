@@ -171,13 +171,15 @@ sayfalarına hiç dokunmaz. Sayfalar insana, API makineye konuşur.
 
 | Uç nokta | Döndürdüğü |
 | --- | --- |
-| `GET /api/v1/` | API'nin kendini tanıtması: adres listesi ve filtreler |
+| `GET /api/v1/` | API'nin kendini tanıtması: adres listesi ve filtreler (anahtarsız açık) |
 | `GET /api/v1/ozet` | Öğrenci / kurum / sertifika sayımları |
 | `GET /api/v1/ogrenciler` | Anonim öğrenci kayıtları, sayfalanmış |
 | `GET /api/v1/ogrenciler/<id>` | Tek kayıt |
 | `GET /api/v1/bolumler` | Bölüm bazında dağılım |
 | `GET /api/v1/yetkinlikler` | Yetkinlik frekansı |
-| `GET /api/v1/ozet/detay` | Ayrıntılı metrikler — **`X-API-Key` gerekir** |
+| `GET /api/v1/ozet/detay` | Ayrıntılı metrikler |
+
+Kök adres dışındaki **bütün** uç noktalar `X-API-Key` başlığı ister (bkz. aşağıda *API anahtarı*).
 
 `/api/v1/ogrenciler` filtreleri: `page`, `page_size`, `department`, `skill`,
 `has_transcript`, `verified`, `min_completion`.
@@ -225,19 +227,33 @@ hangi biçimi işleyebiliyorsa onu ister.
 - **`selectinload`** ile ilişkiler tek seferde yüklenir. Olmasaydı her
   öğrenci için ayrı sorgu çalışırdı (N+1): 50 öğrenciye 201 sorgu yerine 5.
 - **Hız sınırı** 120/dk, 2000/saat. Aşımda 429.
-- **CORS** `*` — veri anonim ve salt-okunur olduğu için güvenli.
+- **CORS** `*` — veri anonim, salt-okunur ve zaten anahtar istiyor. `X-API-Key`
+  başlığına izin verilir; yanıtlar `Cache-Control: private` ile ara sunuculara
+  saklatılmaz.
 
 ### API anahtarı
 
-`/api/v1/ozet/detay` uç noktası `API_ANAHTARI` ortam değişkenini kullanır.
-Tanımlı değilse uç nokta **503** döner — sessizce açık kalmaz. Anahtar
-karşılaştırması `hmac.compare_digest` ile yapılır: sıradan `==` ilk farklı
-karakterde erken çıkar ve yanıt süresi ölçülerek anahtar karakter karakter
-bulunabilirdi (zamanlama saldırısı).
+Veri anahtarsız paylaşılmaz. Koordinatör **Yönetici paneli › API Anahtarları**
+sayfasından, veriyi isteyen her kişi ya da sistem için ayrı bir anahtar üretir.
+
+- **Üretim:** `secrets.token_urlsafe(32)` (256 bit, kriptografik rastgele) +
+  `kp_` ön eki. Anahtar **yalnızca üretildiği an bir kez** gösterilir.
+- **Saklama:** veritabanında anahtarın kendisi değil **SHA-256 özeti** tutulur
+  (`ApiAnahtari` modeli). Veritabanı sızsa bile anahtarlar kullanılamaz.
+  Ham anahtar saklanmadığı için karakter karakter karşılaştırma (ve ona dayalı
+  zamanlama saldırısı) da yoktur.
+- **Süre:** her anahtar 7 gün ile 1 yıl arasında bir süreyle üretilir; süresiz anahtar
+  yoktur. Süresi dolan anahtar `401 key_expired` alır ve listede SÜRESİ DOLDU görünür.
+- **Denetim:** her anahtarın sahibi, oluşturanı, son kullanım zamanı ve kullanım
+  sayısı tutulur. **İptal** edilen anahtar 401 alır; kayıt silinmez.
+- **Middleware:** `api.py` `anahtar_denetimi()` (`@api.before_request`) her
+  istekten önce çalışır; geçersiz anahtarda görünüm fonksiyonuna hiç ulaşılmaz.
+- **Yönetici paneli grafiği** aynı siteden, oturumu açık yönetici adına çeker;
+  tarayıcıdaki JavaScript'e anahtar gömülmez. Kurum ya da öğrenci oturumu yetmez.
 
 ```bash
-export API_ANAHTARI="uzun-rastgele-bir-dize"
-curl -H "X-API-Key: uzun-rastgele-bir-dize" https://SUNUCU/api/v1/ozet/detay
+curl -H "X-API-Key: kp_..." https://SUNUCU/api/v1/ozet
+python araclar/yetkinlik_raporu.py --anahtar kp_... --kaynak https://SUNUCU/api/v1/ogrenciler?format=csv
 ```
 
 ## Testler

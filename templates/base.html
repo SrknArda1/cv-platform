@@ -42,6 +42,8 @@
              class="nav-link {{ 'is-active' if request.endpoint == 'admin_companies' }}">Kurum Onayları</a>
           <a href="{{ url_for('admin_departments') }}"
              class="nav-link {{ 'is-active' if request.endpoint == 'admin_departments' }}">Bölümler</a>
+          <a href="{{ url_for('admin_api_keys') }}"
+             class="nav-link {{ 'is-active' if request.endpoint == 'admin_api_keys' }}">API Anahtarları</a>
         {% else %}
           <a href="{{ url_for('company_dashboard') }}"
              class="nav-link {{ 'is-active' if request.endpoint in ['company_dashboard', 'student_detail'] }}">Aday Havuzu</a>
@@ -105,6 +107,8 @@
            class="{{ 'is-active' if request.endpoint == 'admin_companies' }}">Kurum Onayları</a>
         <a href="{{ url_for('admin_departments') }}"
            class="{{ 'is-active' if request.endpoint == 'admin_departments' }}">Bölümler</a>
+        <a href="{{ url_for('admin_api_keys') }}"
+           class="{{ 'is-active' if request.endpoint == 'admin_api_keys' }}">API Anahtarları</a>
       {% else %}
         <a href="{{ url_for('company_dashboard') }}"
            class="{{ 'is-active' if request.endpoint in ['company_dashboard', 'student_detail'] }}">Aday Havuzu</a>
@@ -160,7 +164,9 @@
     <div class="footer-col">
       <span class="footer-head">Bağlantılar</span>
       <a href="{{ url_for('kvkk') }}">Kişisel verilerin korunması</a>
+      {% if current_user.is_authenticated and current_user.role == 'admin' %}
       <a href="{{ url_for('api_docs') }}">Veri API'si</a>
+      {% endif %}
       <a href="{{ url_for('student_register') }}">Öğrenci kaydı</a>
       <a href="{{ url_for('company_register') }}">Kurum kaydı</a>
     </div>
