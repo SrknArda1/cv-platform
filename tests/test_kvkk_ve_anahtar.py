@@ -43,6 +43,45 @@ def test_kayit_formlarinda_aydinlatma_kutusu_var(istemci):
         assert 'name="kvkk_onay"' in html and "/kvkk" in html
 
 
+# ---------- Ogrenci kaydi yalnizca .edu.tr'ye acik ----------
+
+@pytest.mark.parametrize("eposta", [
+    "ogrenci@gmail.com", "ogrenci@outlook.com", "ogrenci@kurum.com.tr",
+    "ogrenci@kotuedu.tr",          # bastaki nokta sart: ".edu.tr" ile bitmez
+    "ogrenci@abc.edu",             # yurt disi: bilerek disarida
+])
+def test_ogrenci_kaydi_universite_disi_maili_reddeder(uygulama, istemci, eposta):
+    alanlar = {"full_name": "T", "email": eposta, "password": "sifre123",
+               "password2": "sifre123", "kvkk_onay": "evet"}
+    cevap = istemci.post("/student/register", data=alanlar)
+    assert cevap.status_code == 400
+    assert "üniversite e-postanızı" in cevap.get_data(as_text=True).lower()
+    with uygulama.app_context():
+        assert User.query.filter_by(email=eposta).first() is None
+
+
+@pytest.mark.parametrize("eposta", [
+    "ayse@ogr.ege.edu.tr", "mehmet@metu.edu.tr", "veli@std.yildiz.edu.tr",
+])
+def test_ogrenci_kaydi_edu_tr_maili_kabul_eder(uygulama, istemci, eposta):
+    alanlar = {"full_name": "T", "email": eposta, "password": "sifre123",
+               "password2": "sifre123", "kvkk_onay": "evet"}
+    cevap = istemci.post("/student/register", data=alanlar)
+    assert cevap.status_code == 302
+    with uygulama.app_context():
+        assert User.query.filter_by(email=eposta).one().role == "student"
+
+
+def test_kurum_kaydi_edu_tr_zorunlulugundan_etkilenmez(uygulama, istemci):
+    alanlar = {"company_name": "Kurum", "contact_person": "Y",
+               "email": "ik@sirket.com", "password": "sifre123",
+               "password2": "sifre123", "kvkk_onay": "evet"}
+    cevap = istemci.post("/company/register", data=alanlar)
+    assert cevap.status_code == 302
+    with uygulama.app_context():
+        assert User.query.filter_by(email="ik@sirket.com").one().role == "company"
+
+
 def test_giris_son_giris_zamanini_kaydeder(uygulama, istemci, veri):
     istemci.post("/student/login", data={"email": EPOSTA, "password": "sifre123"})
     with uygulama.app_context():
@@ -88,6 +127,57 @@ def test_ogrenci_hesabini_ve_tum_verisini_siler(uygulama, istemci, veri, transkr
 def test_kurum_ogrenci_silme_adresini_kullanamaz(istemci, veri):
     oturum_ac(istemci, veri["kurum"])
     assert istemci.post("/student/hesap-sil", data={"password": "sifre123"}).status_code == 403
+
+
+# ---------- Ayarlar sayfasi (hesap silme buraya tasindi) ----------
+
+def test_ayarlar_sayfasi_hesap_silme_formunu_tasir(istemci, veri):
+    oturum_ac(istemci, veri["dolu"])
+    cevap = istemci.get("/student/ayarlar")
+    assert cevap.status_code == 200
+    html = cevap.get_data(as_text=True)
+    assert "/student/hesap-sil" in html and 'name="password"' in html
+
+
+def test_panelde_hesap_silme_formu_yok(istemci, veri):
+    oturum_ac(istemci, veri["dolu"])
+    html = istemci.get("/student/dashboard").get_data(as_text=True)
+    assert 'name="password"' not in html          # silme formu panelden kalkti
+    assert "/student/ayarlar" in html             # Ayarlar'a baglanti var
+
+
+def test_ayarlar_yalnizca_ogrenciye_acik(istemci, veri):
+    oturum_ac(istemci, veri["kurum"])
+    assert istemci.get("/student/ayarlar").status_code == 403
+
+
+# ---------- Sifre degistirme ----------
+
+def test_ogrenci_sifresini_degistirir(uygulama, istemci, veri):
+    from werkzeug.security import check_password_hash
+    oturum_ac(istemci, veri["dolu"])
+    cevap = istemci.post("/student/sifre-degistir",
+                         data={"mevcut": "sifre123", "yeni": "yenisifre1", "yeni2": "yenisifre1"})
+    assert cevap.status_code == 302
+    with uygulama.app_context():
+        u = db.session.get(User, veri["dolu"])
+        assert check_password_hash(u.password_hash, "yenisifre1")
+        assert not check_password_hash(u.password_hash, "sifre123")
+
+
+@pytest.mark.parametrize("data,beklenen", [
+    ({"mevcut": "yanlis",   "yeni": "yenisifre1", "yeni2": "yenisifre1"}, "Mevcut şifreniz hatalı"),
+    ({"mevcut": "sifre123", "yeni": "kisa",       "yeni2": "kisa"},       "en az 6"),
+    ({"mevcut": "sifre123", "yeni": "yenisifre1", "yeni2": "baska123"},   "eşleşmiyor"),
+    ({"mevcut": "sifre123", "yeni": "sifre123",   "yeni2": "sifre123"},   "aynı olamaz"),
+])
+def test_sifre_degistirme_hatalari_sifreyi_degistirmez(uygulama, istemci, veri, data, beklenen):
+    from werkzeug.security import check_password_hash
+    oturum_ac(istemci, veri["dolu"])
+    cevap = istemci.post("/student/sifre-degistir", data=data, follow_redirects=True)
+    assert beklenen in cevap.get_data(as_text=True)
+    with uygulama.app_context():                      # eski sifre gecerli kalmali
+        assert check_password_hash(db.session.get(User, veri["dolu"]).password_hash, "sifre123")
 
 
 # ---------- Saklama suresi ----------

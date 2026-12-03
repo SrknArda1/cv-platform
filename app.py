@@ -190,6 +190,13 @@ EPOSTA_DESENI = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
 
 SIFRE_EN_AZ = 6
 
+# Ogrenci kaydi yalnizca universite e-postasina acik. Turkiye'deki tum
+# universiteler ".edu.tr" altinda (ornek: @ogr.ege.edu.tr, @metu.edu.tr);
+# saglayici (Outlook/Gmail) degil, adresin uzantisi onemli. Bastaki nokta
+# sart: "x@kotuedu.tr" gibi benzeyen adresler elenir. Kurumlar bu kurala
+# TABI DEGIL. Yurt disi universiteler (.edu, .ac.uk) bilerek disarida.
+OGRENCI_EPOSTA_SONEKI = ".edu.tr"
+
 
 def kayit_dogrula(email, sifre, sifre_tekrar):
     """Kayit alanlarini dogrular; sorun varsa mesaji, yoksa None doner."""
@@ -519,6 +526,11 @@ def student_register():
         if hata:
             return hatayla_don(hata)
 
+        if not email.endswith(OGRENCI_EPOSTA_SONEKI):
+            return hatayla_don(
+                "Öğrenci kaydı için üniversite e-postanızı kullanın "
+                "(örnek: ad.soyad@ogr.universite.edu.tr).")
+
         if User.query.filter_by(email=email).first():
             return hatayla_don("Bu e-posta ile zaten bir hesap var.")
 
@@ -570,6 +582,44 @@ def student_login():
 @role_required("student")
 def student_dashboard():
     return render_template("student_dashboard.html", student=current_user)
+
+
+@app.route("/student/ayarlar")
+@login_required
+@role_required("student")
+def student_settings():
+    """Ogrenci hesap ayarlari: profil ozeti, sifre degistirme, hesap silme.
+
+    Hesap silme gibi hassas islemler panelde basibos durmasin diye burada
+    toplandi; profil/fotograf duzenleme ise CV formunda yapiliyor.
+    """
+    return render_template("student_settings.html", student=current_user)
+
+
+@app.route("/student/sifre-degistir", methods=["POST"])
+@login_required
+@role_required("student")
+def student_change_password():
+    """Ogrenci kendi sifresini degistirir; once mevcut sifre dogrulanir."""
+    mevcut = request.form.get("mevcut", "")
+    yeni = request.form.get("yeni", "")
+    yeni2 = request.form.get("yeni2", "")
+
+    if not check_password_hash(current_user.password_hash, mevcut):
+        flash("Mevcut şifreniz hatalı.", "error")
+    elif len(yeni) < SIFRE_EN_AZ:
+        flash(f"Yeni şifre en az {SIFRE_EN_AZ} karakter olmalı.", "error")
+    elif yeni != yeni2:
+        flash("Yeni şifreler eşleşmiyor.", "error")
+    elif yeni == mevcut:
+        flash("Yeni şifre mevcut şifreyle aynı olamaz.", "error")
+    else:
+        user = db.session.get(User, current_user.id)
+        user.password_hash = generate_password_hash(yeni)
+        db.session.commit()
+        guvenlik_log.info("Ogrenci sifresini degistirdi: %s", current_user.email)
+        flash("Şifreniz güncellendi.", "success")
+    return redirect(url_for("student_settings"))
 
 
 @app.route("/student/cv", methods=["GET", "POST"])

@@ -5,6 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{% block title %}Kariyer Portalı{% endblock %}</title>
 
+{# Tema, CSS boyanmadan once ayarlanir: sayfa acilirken aydinliktan karanliga
+   "sicrama" (flash) olmasin. Kayitli tercih yoksa cihazin sistem tercihi. #}
+<script>
+  (function () {
+    try {
+      var kayit = localStorage.getItem("tema");
+      var koyu = kayit ? kayit === "dark"
+        : window.matchMedia("(prefers-color-scheme: dark)").matches;
+      if (koyu) document.documentElement.setAttribute("data-theme", "dark");
+    } catch (e) {}
+  })();
+</script>
+
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Serif:wght@400;600&display=swap" rel="stylesheet">
@@ -54,10 +67,32 @@
         <a href="{{ url_for('messages_inbox') }}"
            class="nav-link {{ 'is-active' if request.endpoint in ['messages_inbox', 'messages_thread'] }}">Mesajlar{% if okunmamis_mesaj %}<span class="badge">{{ okunmamis_mesaj }}</span>{% endif %}</a>
 
-        <div class="app-user">
-          <span class="portrait portrait-sm">{{ current_user.initials }}</span>
-          <span class="app-user-name">{{ current_user.full_name or current_user.company_name }}</span>
-          <a href="{{ url_for('logout') }}" class="nav-quiet">ÇIKIŞ</a>
+        <div class="app-user" id="user-menu">
+          <button type="button" class="app-user-btn" id="user-menu-btn"
+                  aria-haspopup="true" aria-expanded="false" aria-controls="user-menu-panel">
+            <span class="portrait portrait-sm">
+              {% if current_user.photo_filename %}
+                <img src="{{ url_for('uploaded_photo', filename=current_user.photo_filename) }}" alt="">
+              {% else %}{{ current_user.initials }}{% endif %}
+            </span>
+            <span class="app-user-name">{{ current_user.full_name or current_user.company_name }}</span>
+            <svg class="app-user-caret" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true">
+              <path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.4" fill="none"/>
+            </svg>
+          </button>
+          <div class="app-user-panel" id="user-menu-panel" role="menu" hidden>
+            {% if current_user.role == 'student' %}
+              <a role="menuitem" href="{{ url_for('student_dashboard') }}">Panelim</a>
+              <a role="menuitem" href="{{ url_for('student_settings') }}">Ayarlar</a>
+            {% elif current_user.role == 'company' %}
+              <a role="menuitem" href="{{ url_for('company_profile') }}">Profilim</a>
+            {% endif %}
+            <button type="button" role="menuitem" class="app-user-theme"
+                    id="theme-toggle" aria-pressed="false">
+              <span data-theme-label>Karanlık tema</span>
+            </button>
+            <a role="menuitem" href="{{ url_for('logout') }}" class="app-user-panel-quit">Çıkış yap</a>
+          </div>
         </div>
       {% else %}
         <a href="{{ url_for('student_login') }}" class="nav-link">Öğrenci Girişi</a>
@@ -80,7 +115,11 @@
   <div class="drawer-top">
     {% if current_user.is_authenticated %}
       <span class="drawer-who">
-        <span class="portrait portrait-sm">{{ current_user.initials }}</span>
+        <span class="portrait portrait-sm">
+          {% if current_user.photo_filename %}
+            <img src="{{ url_for('uploaded_photo', filename=current_user.photo_filename) }}" alt="">
+          {% else %}{{ current_user.initials }}{% endif %}
+        </span>
         <span class="drawer-who-name">{{ current_user.full_name or current_user.company_name }}</span>
       </span>
     {% else %}
@@ -98,6 +137,8 @@
            class="{{ 'is-active' if request.endpoint == 'student_cv_form' }}">CV'mi Düzenle</a>
         <a href="{{ url_for('student_preview') }}"
            class="{{ 'is-active' if request.endpoint == 'student_preview' }}">Önizleme</a>
+        <a href="{{ url_for('student_settings') }}"
+           class="{{ 'is-active' if request.endpoint == 'student_settings' }}">Ayarlar</a>
       {% elif current_user.role == 'admin' %}
         <a href="{{ url_for('admin_overview') }}"
            class="{{ 'is-active' if request.endpoint == 'admin_overview' }}">Genel Bakış</a>

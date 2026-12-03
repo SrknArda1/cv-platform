@@ -109,6 +109,48 @@
   --measure: 1240px;
 }
 
+/* --------------------------------------------------------------------------
+   KARANLIK TEMA
+   --------------------------------------------------------------------------
+   Tüm arayüz renkleri yukarıdaki token'lardan geldiği için karanlık tema
+   yalnızca o token'ları ezmektir; tek tek bileşen elden geçmez. <html> üzerine
+   data-theme="dark" gelince devreye girer (main.js + <head>'deki küçük script).
+   Sıcak nötr "kağıt" paletinin koyu karşılığı: saf siyah değil, ılık koyu.
+   Aksan koyu zeminde okunsun diye açıldı; primary butonlar bu yüzden koyu
+   yazıya döner (aşağıda). PDF/CV şablonları ve yazdırma bilerek hep açık. */
+[data-theme="dark"] {
+  --paper:       #17150f;
+  --surface:     #201e18;
+  --surface-2:   #2a2720;
+  --surface-3:   #343029;
+
+  --rule:        #363127;
+  --rule-2:      #484133;
+
+  --ink:         #f1eee5;
+  --ink-2:       #c6c0b2;
+  --ink-3:       #928b7d;
+
+  --accent:      #57aabf;
+  --accent-2:    #74bed1;
+  --accent-soft: #15333d;
+  --accent-ring: rgba(87, 170, 191, 0.30);
+
+  --ok:          #58a480;   --ok-soft:     #152821;
+  --warn:        #c99c53;   --warn-soft:   #2b2416;
+  --danger:      #d9736e;   --danger-soft: #2f1a19;
+
+  --shadow: 0 1px 0 rgba(0, 0, 0, 0.30), 0 6px 20px -12px rgba(0, 0, 0, 0.65);
+}
+
+/* Aksan koyu temada açık olduğundan primary buton üzerindeki beyaz yazı yerine
+   koyu yazı okunur; sabit beyaz yazı yalnızca burada ezilir. */
+[data-theme="dark"] .btn-primary { color: #0b1f26; }
+
+/* Tarayıcının kendi form kontrolleri (tarih seçici, kaydırma çubuğu vb.)
+   karanlık temayı izlesin. */
+[data-theme="dark"] { color-scheme: dark; }
+
 /* main.js mobil menüyü ve sekmeleri bu sınıfla açıp kapatıyor.
    Tailwind gidince de çalışsın diye burada tanımlı. */
 .hidden { display: none !important; }
@@ -246,6 +288,7 @@ body.app {
    arasına belirgin boşluk girer. Üçü eşit aralıkla dizilirse ÇIKIŞ
    kurum adının devamı gibi okunuyor. */
 .app-user {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--s-2);
@@ -253,6 +296,58 @@ body.app {
   border-left: 1px solid var(--rule);
 }
 .app-user .nav-quiet { margin-left: var(--s-4); }
+
+/* Avatar menüsü: avatara tıklanınca Panelim/Ayarlar/Çıkış açılır. */
+.app-user-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+}
+.app-user-btn:hover .app-user-name { color: var(--accent); }
+.app-user-caret { color: var(--ink-3); transition: transform 0.15s ease; }
+.app-user.is-open .app-user-caret { transform: rotate(180deg); }
+
+.app-user-panel {
+  position: absolute;
+  top: calc(100% + var(--s-2));
+  right: 0;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s-2);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+  z-index: 50;
+}
+.app-user-panel[hidden] { display: none; }
+.app-user-panel a,
+.app-user-panel button {
+  display: block;
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  border: none;
+  border-radius: var(--r-1);
+  font-family: inherit;
+  font-size: var(--t-base);
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.app-user-panel a:hover,
+.app-user-panel button:hover { background: var(--surface-2); }
+.app-user-panel-quit { color: var(--danger); }
 .app-user-name {
   font-size: var(--t-base);
   color: var(--ink);

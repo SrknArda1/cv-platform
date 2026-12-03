@@ -98,25 +98,12 @@
   </section>
 
   <section class="doc-section">
-    <h2 class="doc-section-label">Hesabı sil</h2>
-    {# KVKK md. 11: ilgili kisi verisinin silinmesini isteyebilir. #}
+    <h2 class="doc-section-label">Hesap ayarları</h2>
     <p class="status-text">
-      Hesabınız; CV bilgileriniz, transkriptiniz, fotoğrafınız ve mesajlarınızla birlikte
-      kalıcı olarak silinir. Bu işlem geri alınamaz.
-      Ayrıntılar: <a class="link-accent" href="{{ url_for('kvkk') }}">Kişisel verilerin korunması</a>.
+      Hesabınızı silme gibi işlemler
+      <a class="link-accent" href="{{ url_for('student_settings') }}">Ayarlar</a>
+      sayfasında.
     </p>
-    <form method="POST" action="{{ url_for('student_delete_account') }}" class="toolbar"
-          data-confirm="SON UYARI: Hesabınız; CV'niz, transkriptiniz, fotoğrafınız ve mesajlarınız kalıcı olarak silinecek. Bu işlem GERİ ALINAMAZ. Devam etmek istiyor musunuz?">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="field toolbar-grow">
-        <label class="label" for="sil_sifre">Onay için şifreniz</label>
-        <input class="input" type="password" id="sil_sifre" name="password" required
-               autocomplete="current-password">
-      </div>
-      <div class="toolbar-actions">
-        <button class="btn btn-outline" type="submit">Hesabımı sil</button>
-      </div>
-    </form>
   </section>
 
 </article>

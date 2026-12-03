@@ -1,5 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
   initMobileMenu();
+  initUserMenu();
+  initThemeToggle();
   initTabs();
   initDynamicRows();
   initUnsavedGuard();
@@ -194,6 +196,62 @@ function initConfirmForms() {
     form.addEventListener("submit", (e) => {
       if (!window.confirm(form.getAttribute("data-confirm"))) e.preventDefault();
     });
+  });
+}
+
+/* Karanlik tema gecisi. Baslangic durumunu <head>'deki script zaten koydu
+   (flash olmasin diye); burada yalnizca dugmeyi o duruma gore etiketleyip
+   tiklandikca cevirir ve tercihi localStorage'a yazar. "light" acikca
+   yazilir ki sistem tercihi karanlik olsa bile kullanici aydinligi secebilsin. */
+function initThemeToggle() {
+  const btn = document.getElementById("theme-toggle");
+  if (!btn) return;
+  const etiket = btn.querySelector("[data-theme-label]");
+
+  function uygula(koyu) {
+    document.documentElement.setAttribute("data-theme", koyu ? "dark" : "light");
+    btn.setAttribute("aria-pressed", String(koyu));
+    if (etiket) etiket.textContent = koyu ? "Aydınlık tema" : "Karanlık tema";
+  }
+
+  uygula(document.documentElement.getAttribute("data-theme") === "dark");
+
+  btn.addEventListener("click", () => {
+    const koyu = document.documentElement.getAttribute("data-theme") !== "dark";
+    uygula(koyu);
+    try { localStorage.setItem("tema", koyu ? "dark" : "light"); } catch (e) {}
+  });
+}
+
+/* Ust bardaki avatar menusu: tiklaninca Panelim/Ayarlar/Cikis acilir,
+   disariya tiklayinca ya da Esc ile kapanir. Masaustunde kullanilir;
+   mobilde ayni baglantilar zaten cekmecede var. */
+function initUserMenu() {
+  const wrap = document.getElementById("user-menu");
+  const btn = document.getElementById("user-menu-btn");
+  const panel = document.getElementById("user-menu-panel");
+  if (!wrap || !btn || !panel) return;
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    wrap.classList.toggle("is-open", open);
+  }
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setOpen(panel.hidden);
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!wrap.contains(e.target)) setOpen(false);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hidden) {
+      setOpen(false);
+      btn.focus();
+    }
   });
 }
 

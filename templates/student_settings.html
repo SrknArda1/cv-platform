@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Ayarlar — Kariyer Portalı{% endblock %}
+
+{% block content %}
+<div class="docbar">
+  <div>
+    <span class="eyebrow">Hesap ayarları</span>
+    <span class="backlink">{{ student.email }}</span>
+  </div>
+  <div class="docbar-actions">
+    <a class="btn btn-primary" href="{{ url_for('student_cv_form') }}">CV'mi düzenle</a>
+  </div>
+</div>
+
+<article class="doc">
+
+  <header class="doc-head">
+    <div class="doc-head-text">
+      <h1 class="doc-name">{{ student.full_name or 'İsimsiz' }}</h1>
+      <p class="doc-contact"><span>{{ student.email }}</span>
+        {% if student.phone %}<span>{{ student.phone }}</span>{% endif %}
+      </p>
+    </div>
+    <span class="portrait doc-portrait">
+      {% if student.photo_filename %}
+        <img src="{{ url_for('uploaded_photo', filename=student.photo_filename) }}" alt="">
+      {% else %}
+        {{ student.initials }}
+      {% endif %}
+    </span>
+  </header>
+
+  <section class="doc-section">
+    <h2 class="doc-section-label">Profil</h2>
+    <p class="status-text">
+      Fotoğrafınızı, iletişim bilgilerinizi ve CV içeriğinizi
+      <a class="link-accent" href="{{ url_for('student_cv_form') }}">CV'mi düzenle</a>
+      sayfasından güncelleyebilirsiniz.
+    </p>
+  </section>
+
+  <section class="doc-section">
+    <h2 class="doc-section-label">Şifre değiştir</h2>
+    <form method="POST" action="{{ url_for('student_change_password') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label class="label" for="mevcut">Mevcut şifre</label>
+        <input class="input" type="password" id="mevcut" name="mevcut" required
+               autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label class="label" for="yeni">Yeni şifre</label>
+        <input class="input" type="password" id="yeni" name="yeni" required
+               minlength="6" autocomplete="new-password">
+        <span class="field-hint">En az 6 karakter.</span>
+      </div>
+      <div class="field">
+        <label class="label" for="yeni2">Yeni şifre (tekrar)</label>
+        <input class="input" type="password" id="yeni2" name="yeni2" required
+               minlength="6" autocomplete="new-password">
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn btn-primary" type="submit">Şifreyi güncelle</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="doc-section">
+    <h2 class="doc-section-label">Hesabı sil</h2>
+    {# KVKK md. 11: ilgili kisi verisinin silinmesini isteyebilir. #}
+    <p class="status-text">
+      Hesabınız; CV bilgileriniz, transkriptiniz, fotoğrafınız ve mesajlarınızla birlikte
+      kalıcı olarak silinir. Bu işlem geri alınamaz.
+      Ayrıntılar: <a class="link-accent" href="{{ url_for('kvkk') }}">Kişisel verilerin korunması</a>.
+    </p>
+    <form method="POST" action="{{ url_for('student_delete_account') }}" class="toolbar"
+          data-confirm="SON UYARI: Hesabınız; CV'niz, transkriptiniz, fotoğrafınız ve mesajlarınız kalıcı olarak silinecek. Bu işlem GERİ ALINAMAZ. Devam etmek istiyor musunuz?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field toolbar-grow">
+        <label class="label" for="sil_sifre">Onay için şifreniz</label>
+        <input class="input" type="password" id="sil_sifre" name="password" required
+               autocomplete="current-password">
+      </div>
+      <div class="toolbar-actions">
+        <button class="btn btn-outline" type="submit">Hesabımı sil</button>
+      </div>
+    </form>
+  </section>
+
+</article>
+{% endblock %}
